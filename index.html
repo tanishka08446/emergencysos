@@ -1,0 +1,943 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <meta name="description"
+        content="AURA — Passive sound-detection emergency response system. Detects crashes, impacts, and screaming. Sends alerts to police, ambulance, hospitals, and family instantly.">
+    <meta name="theme-color" content="#0a0a0f">
+    <link rel="manifest" href="manifest.json">
+    <link rel="apple-touch-icon" href="icons/icon-192.png">
+    <title>AURA — Emergency SOS</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800;900&display=swap"
+        rel="stylesheet">
+    <link rel="stylesheet" href="index.css">
+</head>
+
+<body>
+
+    <!-- Auth Check: Redirect to login if not authenticated -->
+    <script>
+        (function() {
+            const user = localStorage.getItem('aura_user');
+            if (!user && !window.location.pathname.includes('login.html')) {
+                window.location.href = 'login.html';
+            }
+        })();
+    </script>
+
+    <!-- ============ COUNTDOWN OVERLAY ============ -->
+    <div id="countdown-overlay" class="overlay-fullscreen hidden">
+        <div class="countdown-content">
+            <div class="countdown-ring">
+                <svg viewBox="0 0 200 200">
+                    <circle cx="100" cy="100" r="90" class="cd-track" />
+                    <circle cx="100" cy="100" r="90" class="cd-progress" id="cd-circle" />
+                </svg>
+                <span id="cd-num" class="cd-num">10</span>
+            </div>
+            <p class="cd-label">EMERGENCY ALERT IN</p>
+            <p class="cd-detail" id="cd-detail"></p>
+            <button id="btn-cancel" class="btn-cancel" onclick="cancelCountdown()">
+                <span>✕</span> FALSE ALARM
+            </button>
+        </div>
+    </div>
+
+    <!-- ============ ALERT SENT OVERLAY ============ -->
+    <div id="alert-overlay" class="overlay-fullscreen alert-flash hidden">
+        <div class="alert-sent-box">
+            <div class="alert-icon-big">🚨</div>
+            <h2>ALERT DISPATCHED</h2>
+            <p>Police, Ambulance, Hospitals & Family notified</p>
+            <button class="btn-primary" onclick="dismissAlert()" style="margin-top:24px">DISMISS</button>
+        </div>
+    </div>
+
+    <!-- ============ ONBOARDING MODAL ============ -->
+    <div id="onboarding-modal" class="overlay-fullscreen hidden" style="z-index: 1000; background: var(--bg); backdrop-filter: none;">
+        <div class="onboarding-box">
+            <div class="onboarding-icon">🛡️</div>
+            <h1 class="onboarding-title">Welcome to AURA</h1>
+            <p class="onboarding-desc">To keep you safe and automatically dispatch help in emergencies, AURA needs the following permissions to function in the background.</p>
+            
+            <div class="perm-list">
+                <div class="perm-item">
+                    <span class="perm-icon">🎤</span>
+                    <div class="perm-text">
+                        <strong>Microphone</strong>
+                        <span>Required to passively detect screams or crashes.</span>
+                    </div>
+                </div>
+                <div class="perm-item">
+                    <span class="perm-icon">📸</span>
+                    <div class="perm-text">
+                        <strong>Camera</strong>
+                        <span>Required to instantly record video evidence.</span>
+                    </div>
+                </div>
+                <div class="perm-item">
+                    <span class="perm-icon">💬</span>
+                    <div class="perm-text">
+                        <strong>SMS Messages</strong>
+                        <span>Required to silently text your emergency contacts.</span>
+                    </div>
+                </div>
+                <div class="perm-item">
+                    <span class="perm-icon">👥</span>
+                    <div class="perm-text">
+                        <strong>Contacts & Calendar</strong>
+                        <span>Required to import emergency contacts and schedule checks.</span>
+                    </div>
+                </div>
+            </div>
+
+            <button class="btn-primary" id="btn-grant-perms" onclick="requestInitialPermissions()">GRANT PERMISSIONS</button>
+        </div>
+    </div>
+
+    <!-- ============ APP ============ -->
+    <div class="app-wrap">
+
+        <!-- HEADER -->
+        <header class="header">
+            <div class="header-left">
+                <div class="logo-box"><span class="logo-ping"></span><span class="logo-core"></span></div>
+                <div>
+                    <h1 class="brand">AURA</h1>
+                    <p class="brand-sub">Emergency Response System</p>
+                </div>
+            </div>
+            <button class="icon-btn" onclick="toggleSettings()" aria-label="Settings" id="btn-settings">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="12" cy="12" r="3" />
+                    <path
+                        d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42" />
+                </svg>
+            </button>
+        </header>
+
+        <!-- NAV -->
+        <nav class="nav" id="main-nav">
+            <button class="nav-btn active" data-tab="home" onclick="switchTab('home')">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="12" cy="12" r="10" />
+                    <line x1="12" y1="8" x2="12" y2="12" />
+                    <line x1="12" y1="16" x2="12.01" y2="16" />
+                </svg>
+                Monitor
+            </button>
+            <button class="nav-btn" data-tab="camera" onclick="switchTab('camera')">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                    <circle cx="12" cy="13" r="4" />
+                </svg>
+                Camera
+            </button>
+            <button class="nav-btn" data-tab="hospitals" onclick="switchTab('hospitals')">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M3 3h18v18H3z" />
+                    <line x1="12" y1="8" x2="12" y2="16" />
+                    <line x1="8" y1="12" x2="16" y2="12" />
+                </svg>
+                Hospitals
+            </button>
+            <button class="nav-btn" data-tab="police" onclick="switchTab('police')">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                </svg>
+                Police
+            </button>
+            <button class="nav-btn" data-tab="contacts" onclick="switchTab('contacts')">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+                    <circle cx="9" cy="7" r="4" />
+                </svg>
+                Contacts
+            </button>
+            <button class="nav-btn" data-tab="history" onclick="switchTab('history')">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="12" cy="12" r="10" />
+                    <polyline points="12 6 12 12 16 14" />
+                </svg>
+                Log
+            </button>
+        </nav>
+
+        <!-- =========== TAB: MONITOR =========== -->
+        <main id="tab-home" class="tab active">
+            <div class="status-strip" id="status-strip">
+                <span class="status-led" id="status-led"></span>
+                <span id="status-msg">Starting up...</span>
+            </div>
+
+            <!-- Secure Context Warning Banner -->
+            <div id="secure-warn-banner" class="secure-warn-banner hidden">
+                <div class="warn-banner-glow"></div>
+                <div class="warn-banner-content">
+                    <div class="warn-banner-header">
+                        <span class="warn-icon">⚠️</span>
+                        <div style="flex:1">
+                            <h3 class="warn-title">Secure Context Required</h3>
+                            <p class="warn-desc">Mobile browsers restrict audio recording, camera, and GPS coordinates to secure HTTPS origins only.</p>
+                        </div>
+                    </div>
+                    <div class="warn-steps">
+                        <p class="step-item"><span class="step-num">1</span> <strong>Run an HTTPS Tunnel:</strong> Open your terminal, run <code class="code-box">npm run tunnel</code>, and visit the secure link on your phone.</p>
+                        <p class="step-item"><span class="step-num">2</span> <strong>Deploy Live:</strong> Host your codebase on free platforms like <strong>GitHub Pages</strong> or <strong>Vercel</strong> for automatic HTTPS.</p>
+                        <p class="step-item"><span class="step-num">3</span> <strong>Chrome Flag Bypass (Android):</strong> Go to <code class="code-box" style="word-break:break-all">chrome://flags/#unsafely-treat-insecure-origin-as-secure</code>, add your local IP/port, enable, and restart Chrome.</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="sos-area">
+                <button id="btn-sos" class="sos-btn" onclick="toggleArm()">
+                    <span class="ring r1"></span><span class="ring r2"></span><span class="ring r3"></span>
+                    <div class="sos-core">
+                        <svg class="mic-svg" width="36" height="36" viewBox="0 0 24 24" fill="none"
+                            stroke="currentColor" stroke-width="2">
+                            <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
+                            <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                            <line x1="12" y1="19" x2="12" y2="23" />
+                            <line x1="8" y1="23" x2="16" y2="23" />
+                        </svg>
+                        <span class="sos-txt" id="sos-txt">ARM</span>
+                    </div>
+                </button>
+            </div>
+
+            <!-- Waveform -->
+            <div class="card" id="wave-card">
+                <div class="card-head">
+                    <h2 class="card-title"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"
+                            stroke="currentColor" stroke-width="2">
+                            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                            <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+                        </svg> Sound Monitor</h2>
+                    <span class="badge" id="monitor-badge">OFF</span>
+                </div>
+                <canvas id="waveform" class="waveform-canvas"></canvas>
+                <div class="level-bar-wrap">
+                    <div class="level-bar" id="level-bar"></div>
+                </div>
+                <p class="level-label">Level: <span id="level-pct">0%</span> · Threshold: <span
+                        id="thresh-pct">45%</span></p>
+            </div>
+
+            <!-- Location -->
+            <div class="card">
+                <div class="card-head">
+                    <h2 class="card-title"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"
+                            stroke="currentColor" stroke-width="2">
+                            <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
+                            <circle cx="12" cy="10" r="3" />
+                        </svg> Your Location</h2>
+                </div>
+                <div id="loc-info">
+                    <p class="muted-text">Location will be captured when armed</p>
+                </div>
+            </div>
+        </main>
+
+        <!-- =========== TAB: CAMERA =========== -->
+        <section id="tab-camera" class="tab">
+            <div class="card">
+                <div class="card-head">
+                    <h2 class="card-title"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"
+                            stroke="currentColor" stroke-width="2">
+                            <path
+                                d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                            <circle cx="12" cy="13" r="4" />
+                        </svg> Evidence Camera</h2>
+                    <span class="badge" id="cam-badge">OFF</span>
+                </div>
+                <p class="card-desc">Camera activates automatically during an emergency to record evidence. You can also
+                    start recording manually.</p>
+                <div class="cam-container">
+                    <video id="cam-preview" class="cam-video" autoplay playsinline muted></video>
+                    <div class="cam-overlay" id="cam-overlay">
+                        <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            stroke-width="1.5" opacity="0.4">
+                            <path
+                                d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+                            <circle cx="12" cy="13" r="4" />
+                        </svg>
+                        <p>Camera is off</p>
+                    </div>
+                </div>
+                <div class="cam-controls">
+                    <button class="btn-secondary" id="btn-cam-toggle" onclick="toggleCamera()">Start Camera</button>
+                    <button class="btn-secondary" id="btn-cam-flip" onclick="flipCamera()" style="display:flex; align-items:center; justify-content:center; gap:6px;">🔄 Flip</button>
+                    <button class="btn-primary" id="btn-record" onclick="toggleRecording()" disabled>
+                        <span class="rec-dot" id="rec-dot"></span> Record
+                    </button>
+                </div>
+            </div>
+            <div class="card" id="recordings-card" style="display:none">
+                <div class="card-head">
+                    <h2 class="card-title">Recorded Evidence</h2>
+                </div>
+                <div id="recordings-list" class="recordings-list"></div>
+            </div>
+        </section>
+
+        <!-- =========== TAB: HOSPITALS =========== -->
+        <section id="tab-hospitals" class="tab">
+            <div class="card">
+                <div class="card-head">
+                    <h2 class="card-title"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"
+                            stroke="currentColor" stroke-width="2">
+                            <path d="M3 3h18v18H3z" />
+                            <line x1="12" y1="8" x2="12" y2="16" />
+                            <line x1="8" y1="12" x2="16" y2="12" />
+                        </svg> <span class="pulse-dot"></span>Hospitals & Beds (India)</h2>
+                    <button class="btn-text" onclick="resetHospitalFilters()">Reset</button>
+                </div>
+
+                <!-- National Beds Stats Dashboard -->
+                <div class="stats-grid">
+                    <div class="stat-box">
+                        <div class="stat-val green" id="stat-avail-beds">-</div>
+                        <div class="stat-lbl">Available Beds</div>
+                    </div>
+                    <div class="stat-box">
+                        <div class="stat-val blue" id="stat-total-beds">-</div>
+                        <div class="stat-lbl">Total Beds</div>
+                    </div>
+                    <div class="stat-box">
+                        <div class="stat-val red" id="stat-occupancy">-</div>
+                        <div class="stat-lbl">Occupancy</div>
+                    </div>
+                </div>
+
+                <!-- Live Sync Status -->
+                <div class="sync-status-row">
+                    <div class="sync-indicator">
+                        <span class="status-led"
+                            style="background:var(--green);box-shadow:0 0 6px var(--green);width:6px;height:6px;"></span>
+                        <span>Live Registry Sync Active</span>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:6px">
+                        <span id="sync-time-lbl">Synced just now</span>
+                        <button class="sync-spin-btn" id="btn-trigger-sync" onclick="triggerSync()"
+                            title="Force Sync With National Registry">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                stroke-width="2.5">
+                                <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67" />
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Search & City Selection -->
+                <div class="search-filter-wrap">
+                    <div class="search-input-wrap">
+                        <svg class="search-icon-svg" width="16" height="16" viewBox="0 0 24 24" fill="none"
+                            stroke="currentColor" stroke-width="2">
+                            <circle cx="11" cy="11" r="8" />
+                            <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                        </svg>
+                        <input type="text" id="hosp-search" class="inp" placeholder="Search name or city..."
+                            autocomplete="off">
+                        <button id="btn-clear-hosp-search" class="btn-clear-search hidden"
+                            onclick="clearHospitalSearch()">✕</button>
+                    </div>
+                    <div class="city-select-wrap">
+                        <select id="hosp-state-select" class="inp">
+                            <option value="">All States</option>
+                        </select>
+                    </div>
+                    <div class="city-select-wrap">
+                        <select id="hosp-city-select" class="inp">
+                            <option value="">All Cities</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Quick Filter Pills -->
+                <div class="filter-pills-container">
+                    <button class="filter-pill" id="pill-trauma" onclick="toggleHospitalPill('trauma')">
+                        🚨 Trauma
+                    </button>
+                    <button class="filter-pill" id="pill-avail" onclick="toggleHospitalPill('avail')">
+                        🟢 Available Only
+                    </button>
+                    <button class="filter-pill" id="pill-govt" onclick="toggleHospitalPill('govt')">
+                        🏛 Govt.
+                    </button>
+                    <button class="filter-pill" id="pill-pvt" onclick="toggleHospitalPill('pvt')">
+                        🏥 Private
+                    </button>
+                </div>
+                <div class="filter-pills-container" style="margin-top: 8px; flex-wrap: wrap;">
+                    <button class="filter-pill" id="pill-cardio" onclick="toggleHospitalPill('cardio')">
+                        ❤️ Cardio
+                    </button>
+                    <button class="filter-pill" id="pill-dental" onclick="toggleHospitalPill('dental')">
+                        🦷 Dental
+                    </button>
+                    <button class="filter-pill" id="pill-physio" onclick="toggleHospitalPill('physio')">
+                        💪 Physio
+                    </button>
+                    <button class="filter-pill" id="pill-neuro" onclick="toggleHospitalPill('neuro')">
+                        🧠 Neuro
+                    </button>
+                    <button class="filter-pill" id="pill-eye" onclick="toggleHospitalPill('eye')">
+                        👁️ Eye
+                    </button>
+                    <button class="filter-pill" id="pill-pediatric" onclick="toggleHospitalPill('pediatric')">
+                        👶 Pediatric
+                    </button>
+                    <button class="filter-pill" id="pill-gyneco" onclick="toggleHospitalPill('gyneco')">
+                        👩 Gyneco
+                    </button>
+                    <button class="filter-pill" id="pill-ortho" onclick="toggleHospitalPill('ortho')">
+                        🩹 Ortho
+                    </button>
+                </div>
+
+                <div id="hospital-list" class="hospital-list">
+                    <p class="muted-text">Loading hospitals...</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- =========== TAB: POLICE =========== -->
+        <section id="tab-police" class="tab">
+            <div class="card">
+                <div class="card-head">
+                    <h2 class="card-title"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"
+                            stroke="currentColor" stroke-width="2">
+                            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                        </svg> <span class="pulse-dot pulse-dot-blue"></span>Police Stations (India)</h2>
+                    <button class="btn-text" onclick="resetPoliceFilters()">Reset</button>
+                </div>
+
+                <!-- National Police Stats Dashboard -->
+                <div class="stats-grid">
+                    <div class="stat-box">
+                        <div class="stat-val indigo" id="stat-total-stations">-</div>
+                        <div class="stat-lbl">Total Stations</div>
+                    </div>
+                    <div class="stat-box">
+                        <div class="stat-val cyan" id="stat-nearby-stations">-</div>
+                        <div class="stat-lbl">Nearby (&lt;50km)</div>
+                    </div>
+                    <div class="stat-box">
+                        <div class="stat-val amber" id="stat-station-types">-</div>
+                        <div class="stat-lbl">Station Types</div>
+                    </div>
+                </div>
+
+                <!-- Firebase Live Status -->
+                <div class="sync-status-row">
+                    <div class="sync-indicator">
+                        <span class="status-led" id="firebase-status-led"
+                            style="background:var(--t3);width:6px;height:6px;"></span>
+                        <span id="firebase-status-lbl">Initializing database...</span>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:6px">
+                        <span id="police-sync-time-lbl">—</span>
+                        <button class="sync-spin-btn" id="btn-police-sync" onclick="triggerPoliceSync()"
+                            title="Force Sync">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                stroke-width="2.5">
+                                <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67" />
+                            </svg>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Emergency Quick Dial -->
+                <div class="emergency-dial-row">
+                    <a class="dial-btn dial-police" href="tel:100">
+                        <span class="dial-icon">📞</span>
+                        <span class="dial-info">
+                            <span class="dial-num">100</span>
+                            <span class="dial-label">Police</span>
+                        </span>
+                    </a>
+                    <a class="dial-btn dial-emergency" href="tel:112">
+                        <span class="dial-icon">🚨</span>
+                        <span class="dial-info">
+                            <span class="dial-num">112</span>
+                            <span class="dial-label">Emergency</span>
+                        </span>
+                    </a>
+                    <a class="dial-btn dial-women" href="tel:1091">
+                        <span class="dial-icon">🛡️</span>
+                        <span class="dial-info">
+                            <span class="dial-num">1091</span>
+                            <span class="dial-label">Women</span>
+                        </span>
+                    </a>
+                </div>
+
+                <!-- Search & Filters -->
+                <div class="search-filter-wrap">
+                    <div class="search-input-wrap">
+                        <svg class="search-icon-svg" width="16" height="16" viewBox="0 0 24 24" fill="none"
+                            stroke="currentColor" stroke-width="2">
+                            <circle cx="11" cy="11" r="8" />
+                            <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                        </svg>
+                        <input type="text" id="police-search" class="inp" placeholder="Search station or city..."
+                            autocomplete="off">
+                        <button id="btn-clear-police-search" class="btn-clear-search hidden"
+                            onclick="clearPoliceSearch()">✕</button>
+                    </div>
+                    <div class="city-select-wrap">
+                        <select id="police-state-select" class="inp">
+                            <option value="">All States</option>
+                        </select>
+                    </div>
+                    <div class="city-select-wrap">
+                        <select id="police-city-select" class="inp">
+                            <option value="">All Cities</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Quick Filter Pills -->
+                <div class="filter-pills-container">
+                    <button class="filter-pill" id="ppill-metro" onclick="togglePolicePill('metro')">
+                        🏙️ Metro
+                    </button>
+                    <button class="filter-pill" id="ppill-district" onclick="togglePolicePill('district')">
+                        🏛️ District
+                    </button>
+                    <button class="filter-pill" id="ppill-highway" onclick="togglePolicePill('highway')">
+                        🛣️ Highway
+                    </button>
+                    <button class="filter-pill" id="ppill-cyber" onclick="togglePolicePill('cyber')">
+                        💻 Cyber
+                    </button>
+                    <button class="filter-pill" id="ppill-women" onclick="togglePolicePill('women')">
+                        🛡️ Women
+                    </button>
+                </div>
+
+                <div id="police-list" class="police-list">
+                    <p class="muted-text">Loading police stations...</p>
+                </div>
+            </div>
+
+            <!-- Road Safety & Accident Statistics -->
+            <div class="card" style="margin-top: 16px;">
+                <div class="card-head">
+                    <h2 class="card-title">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                            stroke-width="2">
+                            <path
+                                d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+                            <line x1="12" y1="9" x2="12" y2="13" />
+                            <line x1="12" y1="17" x2="12.01" y2="17" />
+                        </svg>
+                        Road Safety Analytics (India)
+                    </h2>
+                    <span class="badge"
+                        style="background:rgba(255,45,85,.12);color:var(--red);border-color:rgba(255,45,85,.3)">Govt
+                        Data</span>
+                </div>
+                <p class="card-desc" style="margin-bottom: 12px;">State-wise annual road accidents. Source: Ministry of
+                    Road Transport & Highways.</p>
+
+                <!-- Search for Accident Stats -->
+                <div class="search-filter-wrap" style="margin-bottom:12px;">
+                    <div class="search-input-wrap" style="flex:1;">
+                        <svg class="search-icon-svg" width="16" height="16" viewBox="0 0 24 24" fill="none"
+                            stroke="currentColor" stroke-width="2">
+                            <circle cx="11" cy="11" r="8" />
+                            <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                        </svg>
+                        <input type="text" id="accident-search" class="inp" placeholder="Search state or UT..."
+                            autocomplete="off">
+                        <button id="btn-clear-accident-search" class="btn-clear-search hidden"
+                            onclick="clearAccidentSearch()">✕</button>
+                    </div>
+                </div>
+
+                <!-- Stats Table -->
+                <div class="accident-table-container">
+                    <table class="accident-table">
+                        <thead>
+                            <tr>
+                                <th>State/UT</th>
+                                <th class="num-col">2020</th>
+                                <th class="num-col">2021</th>
+                                <th class="num-col">2022</th>
+                                <th class="num-col">2023</th>
+                                <th class="num-col">Rank</th>
+                            </tr>
+                        </thead>
+                        <tbody id="accident-stats-tbody">
+                            <!-- Dynamically populated -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+
+
+        <!-- =========== TAB: CONTACTS =========== -->
+        <section id="tab-contacts" class="tab">
+            <div class="card">
+                <div class="card-head">
+                    <h2 class="card-title"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"
+                            stroke="currentColor" stroke-width="2">
+                            <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+                            <circle cx="8.5" cy="7" r="4" />
+                            <line x1="20" y1="8" x2="20" y2="14" />
+                            <line x1="23" y1="11" x2="17" y2="11" />
+                        </svg> Emergency Contacts</h2>
+                </div>
+                <p class="card-desc">These people will receive emergency alerts with your location.</p>
+                <div class="form-stack">
+                    <input type="text" id="inp-name" class="inp" placeholder="Name" autocomplete="off">
+                    <select id="inp-relation" class="inp">
+                        <option value="">Relationship</option>
+                        <option value="Parent">Parent</option>
+                        <option value="Spouse">Spouse</option>
+                        <option value="Sibling">Sibling</option>
+                        <option value="Child">Child</option>
+                        <option value="Friend">Friend</option>
+                        <option value="Other">Other</option>
+                    </select>
+                    <input type="tel" id="inp-phone" class="inp" placeholder="Phone (+91...)" autocomplete="off">
+                    <div style="display:flex; gap:8px;">
+                        <button type="button" class="btn-primary" onclick="addContact()" style="flex:1;"><svg width="16" height="16" viewBox="0 0 24 24"
+                                fill="none" stroke="currentColor" stroke-width="2">
+                                <line x1="12" y1="5" x2="12" y2="19" />
+                                <line x1="5" y1="12" x2="19" y2="12" />
+                            </svg> Add Contact</button>
+                        <button type="button" class="btn-secondary" onclick="selectPhoneContact()" style="flex:1; border-color:var(--indigo); color:var(--indigo);" title="Import contact from your phone's address book">
+                            👤 Pick Contact
+                        </button>
+                    </div>
+                    <button type="button" class="btn-primary" onclick="sendAlertToAllContacts()" style="background: linear-gradient(135deg, var(--red), #dc2626); box-shadow: 0 4px 12px rgba(220,38,38,0.3); border: none; margin-top: 12px; font-weight: bold; letter-spacing: 0.5px;">
+                        🚨 SEND MANUAL SOS TO ALL
+                    </button>
+                    <button type="button" class="btn-secondary" onclick="toggleSettings()" style="margin-top: 8px; font-weight: bold; border-color: rgba(255,255,255,0.15); display: flex; align-items: center; justify-content: center; gap: 8px;">
+                        ⚙️ CONFIGURE SILENT TWILIO SMS
+                    </button>
+                </div>
+                <div id="contact-list" class="contact-list"></div>
+            </div>
+        </section>
+
+        <!-- =========== TAB: LOG =========== -->
+        <section id="tab-history" class="tab">
+            <div class="card">
+                <div class="card-head">
+                    <h2 class="card-title"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"
+                            stroke="currentColor" stroke-width="2">
+                            <circle cx="12" cy="12" r="10" />
+                            <polyline points="12 6 12 12 16 14" />
+                        </svg> Alert History</h2>
+                    <button class="btn-text" onclick="clearHistory()">Clear</button>
+                </div>
+                <div id="history-list" class="hist-list">
+                    <p class="muted-text">No alerts yet.</p>
+                </div>
+            </div>
+        </section>
+
+
+
+    </div>
+
+    <!-- ============ POLICE STATUS UPDATE MODAL ============ -->
+    <div id="police-report-modal" class="modal-overlay hidden">
+        <div class="modal-box">
+            <button class="modal-close-btn" onclick="closePoliceReportModal()">✕</button>
+            <h3 class="modal-title">Update Station Status</h3>
+            <p class="modal-subtitle" id="police-report-subtitle">Updating station status</p>
+
+            <form id="police-report-form" onsubmit="submitPoliceReport(event)">
+                <input type="hidden" id="police-report-name">
+
+                <div class="modal-form-group">
+                    <label class="modal-label" for="police-report-status">Current Status</label>
+                    <select id="police-report-status" class="inp" required>
+                        <option value="">Select status...</option>
+                        <option value="active">🟢 Active — Operating normally</option>
+                        <option value="busy">🟡 Busy — High volume, expect delays</option>
+                        <option value="closed">🔴 Closed — Temporarily shut</option>
+                    </select>
+                </div>
+
+                <div class="modal-form-group">
+                    <label class="modal-label" for="police-report-source">Information Source</label>
+                    <select id="police-report-source" class="inp" required>
+                        <option value="">Select source...</option>
+                        <option value="Officer">I am a Police Officer</option>
+                        <option value="Visitor">I visited the station</option>
+                        <option value="Call">I called the station</option>
+                        <option value="Resident">I am a nearby resident</option>
+                    </select>
+                </div>
+
+                <label class="modal-checkbox-row">
+                    <input type="checkbox" required>
+                    <span class="modal-checkbox-lbl">I verify this information is accurate. False reports
+                        will be flagged.</span>
+                </label>
+
+                <button type="submit" class="btn-primary"
+                    style="width:100%;background:linear-gradient(135deg,var(--indigo),#4f46e5)">UPDATE STATUS IN
+                    LIVE DATABASE</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- =========== SETTINGS PANEL =========== -->
+    <div id="settings-panel" class="settings-panel hidden">
+        <div class="card" style="max-width:480px;width:100%">
+            <div class="card-head">
+                <h2 class="card-title">Settings</h2>
+                <button class="icon-btn" onclick="toggleSettings()"><svg width="20" height="20" viewBox="0 0 24 24"
+                        fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="18" y1="6" x2="6" y2="18" />
+                        <line x1="6" y1="6" x2="18" y2="18" />
+                    </svg></button>
+            </div>
+            <div class="setting-row">
+                <div>
+                    <p class="setting-lbl">Auto-Arm on Open</p>
+                    <p class="setting-desc">Automatically start listening when app opens</p>
+                </div>
+                <label class="toggle-switch">
+                    <input type="checkbox" id="autoarm-toggle" checked onchange="toggleAutoArm(this.checked)">
+                    <span class="toggle-slider"></span>
+                </label>
+            </div>
+            <div class="setting-row">
+                <div>
+                    <p class="setting-lbl">Sound Sensitivity</p>
+                    <p class="setting-desc">Adjust detection threshold</p>
+                </div>
+            </div>
+            <input type="range" id="sensitivity-slider" class="slider" min="10" max="90" value="45"
+                oninput="updateSensitivity(this.value)">
+            <div class="slider-labels"><span>High</span><span>Low</span></div>
+            <div class="setting-row">
+                <div>
+                    <p class="setting-lbl">Countdown Duration</p>
+                    <p class="setting-desc">Seconds before alert fires</p>
+                </div>
+                <div class="stepper">
+                    <button class="step-btn" onclick="adjCountdown(-1)">−</button>
+                    <span id="cd-setting" class="step-val">10</span>
+                    <button class="step-btn" onclick="adjCountdown(1)">+</button>
+                </div>
+            </div>
+            <div class="setting-row">
+                <div>
+                    <p class="setting-lbl">Your Name</p>
+                    <p class="setting-desc">Used in emergency messages sent to contacts</p>
+                </div>
+            </div>
+            <input type="text" id="user-name-input" class="inp" placeholder="e.g. Priya Sharma" autocomplete="off"
+                style="margin-bottom:8px">
+            <div class="setting-row" style="border:none">
+                <div>
+                    <p class="setting-lbl">Medical Info</p>
+                    <p class="setting-desc">Included in every alert</p>
+                </div>
+            </div>
+            <textarea id="medical-info" class="inp textarea"
+                placeholder="e.g. Blood type B+, Diabetic, Allergic to penicillin"></textarea>
+            <div class="setting-row">
+                <div>
+                    <p class="setting-lbl">Instant SOS Dispatch</p>
+                    <p class="setting-desc">Send alerts immediately when threshold is reached</p>
+                </div>
+                <label class="toggle-switch">
+                    <input type="checkbox" id="instant-sos-toggle" checked
+                        onchange="toggleInstantSos(this.checked)">
+                    <span class="toggle-slider"></span>
+                </label>
+            </div>
+
+            <!-- Unified Background Alert Gateways -->
+            <div class="setting-section-title">Server Gateway Configuration</div>
+            <div class="setting-row" style="border-bottom:none">
+                <div>
+                    <p class="setting-lbl">AURA Server Base URL</p>
+                    <p class="setting-desc">Required on phone or emulator to dispatch background alerts</p>
+                </div>
+            </div>
+            <input type="text" id="server-url-input" class="inp" placeholder="e.g. http://192.168.1.5:3000 or https://yourtunnel.loca.lt" autocomplete="off" style="margin-bottom:16px">
+
+            <div class="setting-section-title">Automated Background Gateways</div>
+            
+            <!-- Discord Webhook -->
+            <div class="setting-row gateway-row">
+                <div>
+                    <p class="setting-lbl">Discord Webhook Alert (100% Free)</p>
+                    <p class="setting-desc">Dispatches rich location alerts automatically to your Discord channel</p>
+                </div>
+                <label class="toggle-switch">
+                    <input type="checkbox" id="discord-toggle" onchange="toggleDiscordGateway(this.checked)">
+                    <span class="toggle-slider"></span>
+                </label>
+            </div>
+            <div id="discord-fields" class="gateway-fields hidden">
+                <input type="text" id="discord-webhook-input" class="inp gateway-inp" placeholder="Discord Webhook URL" autocomplete="off">
+            </div>
+
+            <!-- Twilio SMS Gateway -->
+            <div class="setting-row gateway-row">
+                <div>
+                    <p class="setting-lbl">Twilio SMS Gateway (Auto SMS)</p>
+                    <p class="setting-desc">Sends automatic background text messages directly from your server</p>
+                </div>
+                <label class="toggle-switch">
+                    <input type="checkbox" id="twilio-toggle" onchange="toggleTwilioGateway(this.checked)">
+                    <span class="toggle-slider"></span>
+                </label>
+            </div>
+            <div id="twilio-fields" class="gateway-fields hidden">
+                <input type="text" id="twilio-sid-input" class="inp gateway-inp" placeholder="Twilio Account SID" autocomplete="off" style="margin-bottom:8px">
+                <input type="password" id="twilio-token-input" class="inp gateway-inp" placeholder="Twilio Auth Token" autocomplete="off" style="margin-bottom:8px">
+                <input type="text" id="twilio-from-input" class="inp gateway-inp" placeholder="Twilio From Number (e.g. +1833...)" autocomplete="off">
+            </div>
+
+            <!-- Telegram Bot Alert -->
+            <div class="setting-row gateway-row" style="border-bottom:none">
+                <div>
+                    <p class="setting-lbl">Telegram Bot Alert (100% Free)</p>
+                    <p class="setting-desc">Dispatches instant location notifications directly to your Telegram chat</p>
+                </div>
+                <label class="toggle-switch">
+                    <input type="checkbox" id="telegram-toggle" onchange="toggleTelegramGateway(this.checked)">
+                    <span class="toggle-slider"></span>
+                </label>
+            </div>
+            <div id="telegram-fields" class="gateway-fields hidden" style="margin-bottom:12px">
+                <input type="text" id="telegram-token-input" class="inp gateway-inp" placeholder="Telegram Bot Token" autocomplete="off" style="margin-bottom:8px">
+                <input type="text" id="telegram-chat-input" class="inp gateway-inp" placeholder="Telegram Chat ID" autocomplete="off" style="margin-bottom:8px">
+                <p style="font-size:0.68rem;color:var(--t3);line-height:1.3">
+                    💡 <strong>Setup Guide:</strong> Message <a href="https://t.me/BotFather" target="_blank" style="color:var(--blue);text-decoration:underline;">@BotFather</a> to create a bot & get the token. Message <a href="https://t.me/userinfobot" target="_blank" style="color:var(--blue);text-decoration:underline;">@userinfobot</a> to get your Chat ID. Make sure to press <strong>/start</strong> on your bot first.
+                </p>
+            </div>
+            <div class="setting-row">
+                <div>
+                    <p class="setting-lbl">Send Last Known Location</p>
+                    <p class="setting-desc">Manually dispatch your last stored GPS location to all contacts and services.</p>
+                </div>
+                <button class="btn-primary" onclick="sendLastLocation()">Send Last Location</button>
+            </div>
+
+            <!-- Save Settings Button -->
+            <button class="btn-primary" id="btn-save-settings" onclick="saveAllSettings()" style="width:100%; margin-top:16px; padding:16px; font-size:1.1rem; font-weight:800; background:linear-gradient(135deg, #10b981, #059669); border:none; border-radius:14px; box-shadow:0 4px 15px rgba(16,185,129,0.35); letter-spacing:0.5px;">
+                💾 SAVE SETTINGS
+            </button>
+            <p style="text-align:center; font-size:0.7rem; color:var(--t3); margin-top:6px;">Settings are auto-saved, but tap to confirm.</p>
+
+            <!-- Logout Button -->
+            <button class="btn-secondary" onclick="logoutUser()" style="width:100%; margin-top:12px; border-color:rgba(255,45,85,0.3); color:var(--red);">
+                🚪 Logout
+            </button>
+        </div>
+    </div>
+
+    </div>
+
+    <!-- ============ CROWDSOURCED REPORT MODAL ============ -->
+    <div id="report-modal" class="modal-overlay hidden">
+        <div class="modal-box">
+            <button class="modal-close-btn" onclick="closeReportModal()">✕</button>
+            <h3 class="modal-title">Verify Bed Availability</h3>
+            <p class="modal-subtitle" id="report-hosp-subtitle">Updating AIIMS New Delhi</p>
+
+            <form id="report-form" onsubmit="submitBedReport(event)">
+                <input type="hidden" id="report-hosp-name">
+
+                <div class="modal-form-group">
+                    <label class="modal-label" for="report-avail-beds">Actual Available Beds</label>
+                    <input type="number" id="report-avail-beds" class="inp" min="0" required
+                        placeholder="Enter number of free beds">
+                </div>
+
+                <div class="modal-form-group">
+                    <label class="modal-label" for="report-source">Information Source</label>
+                    <select id="report-source" class="inp" required>
+                        <option value="">Select source...</option>
+                        <option value="Staff">I am a Hospital Staff member</option>
+                        <option value="Patient">I am a Patient / Patient Relative</option>
+                        <option value="Direct Call">I called the hospital directly</option>
+                        <option value="On-site">I am currently at the hospital</option>
+                    </select>
+                </div>
+
+                <label class="modal-checkbox-row">
+                    <input type="checkbox" required>
+                    <span class="modal-checkbox-lbl">I verify that I have checked the availability and this report is
+                        correct. False reports will be flagged.</span>
+                </label>
+
+                <button type="submit" class="btn-primary" style="width:100%">SUBMIT COMMUNITY UPDATE</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- ============ INSTRUCTIONS OVERLAY (New Users) ============ -->
+    <div id="instructions-overlay" class="overlay-fullscreen hidden" style="z-index:999; background:var(--bg); overflow-y:auto;">
+        <div style="max-width:480px; width:100%; margin:0 auto; padding:24px 16px 40px;">
+            <div style="text-align:center; margin-bottom:32px;">
+                <div style="font-size:4rem; margin-bottom:12px;">🛡️</div>
+                <h1 style="font-size:1.8rem; font-weight:900; color:white; letter-spacing:1px;">Welcome to AURA</h1>
+                <p style="color:var(--t2); font-size:0.95rem; margin-top:8px;">Your AI-powered emergency guardian. Here's how to get started:</p>
+            </div>
+
+            <div style="display:flex; flex-direction:column; gap:16px;">
+                <div class="card" style="border-left:3px solid var(--red);">
+                    <h3 style="color:white; font-size:1rem; margin-bottom:6px;">1️⃣ Arm the System</h3>
+                    <p style="color:var(--t2); font-size:0.85rem; line-height:1.5;">Tap the big <strong>ARM</strong> button on the Monitor tab. AURA will start passively listening for dangerous sounds like crashes, screams, or glass breaking.</p>
+                </div>
+                <div class="card" style="border-left:3px solid var(--blue);">
+                    <h3 style="color:white; font-size:1rem; margin-bottom:6px;">2️⃣ Add Emergency Contacts</h3>
+                    <p style="color:var(--t2); font-size:0.85rem; line-height:1.5;">Go to the <strong>Contacts</strong> tab and add your family, friends, or guardians. They'll receive automatic alerts with your GPS location during an emergency.</p>
+                </div>
+                <div class="card" style="border-left:3px solid #8b5cf6;">
+                    <h3 style="color:white; font-size:1rem; margin-bottom:6px;">3️⃣ Configure Alert Gateways</h3>
+                    <p style="color:var(--t2); font-size:0.85rem; line-height:1.5;">Open <strong>Settings ⚙️</strong> and set up <strong>Telegram Bot</strong> (free!), <strong>Discord Webhook</strong>, or <strong>Twilio SMS</strong> for automatic background alerts without touching your phone.</p>
+                </div>
+                <div class="card" style="border-left:3px solid var(--green);">
+                    <h3 style="color:white; font-size:1rem; margin-bottom:6px;">4️⃣ Evidence Camera</h3>
+                    <p style="color:var(--t2); font-size:0.85rem; line-height:1.5;">During an emergency, AURA <strong>auto-records video evidence</strong> and sends it to your Telegram contacts. You can also manually start recording from the Camera tab.</p>
+                </div>
+                <div class="card" style="border-left:3px solid #f59e0b;">
+                    <h3 style="color:white; font-size:1rem; margin-bottom:6px;">5️⃣ Hospitals & Police</h3>
+                    <p style="color:var(--t2); font-size:0.85rem; line-height:1.5;">Browse <strong>live hospital bed availability</strong> and <strong>nearby police stations</strong> across India. AURA auto-alerts the nearest services during emergencies.</p>
+                </div>
+            </div>
+
+            <button class="btn-primary" onclick="dismissInstructions()" style="width:100%; margin-top:28px; padding:18px; font-size:1.2rem; font-weight:800; background:linear-gradient(135deg, var(--red), #dc2626); border:none; border-radius:50px; box-shadow:0 6px 20px rgba(255,45,85,0.4); letter-spacing:1px;">
+                🚀 GOT IT, LET'S GO!
+            </button>
+        </div>
+    </div>
+
+    <!-- Firebase SDK -->
+    <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
+
+    <script src="cordova.js"></script>
+    <script src="sound-detector.js"></script>
+    <script src="hospital-data.js"></script>
+    <script src="police-data.js"></script>
+    <script src="road-accidents.js"></script>
+    <script src="firebase-config.js"></script>
+    <script src="alarm.js"></script>
+    <script src="alert.js"></script>
+    <script src="app.js"></script>
+</body>
+
+</html>

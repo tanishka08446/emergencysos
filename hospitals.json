@@ -1,0 +1,26 @@
+[
+  {
+    "name": "AIIMS New Delhi",
+    "lat": 28.5672,
+    "lng": 77.2100,
+    "address": "Ansari Nagar, New Delhi",
+    "trauma": true,
+    "phone": "+911112223333"
+  },
+  {
+    "name": "PGIMER Chandigarh",
+    "lat": 30.7356,
+    "lng": 76.7561,
+    "address": "Sector 12, Chandigarh",
+    "trauma": true,
+    "phone": "+911124556677"
+  },
+  {
+    "name": "KIMS Hyderabad",
+    "lat": 17.4370,
+    "lng": 78.4755,
+    "address": "Gachibowli, Hyderabad",
+    "trauma": false,
+    "phone": "+919876543210"
+  }
+]

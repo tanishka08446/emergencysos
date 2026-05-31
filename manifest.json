@@ -1,0 +1,27 @@
+{
+    "name": "AURA Emergency SOS",
+    "short_name": "AURA",
+    "description": "Passive sound-detection emergency response system. Detects crashes, impacts, and screaming — sends alerts to police, ambulance, hospitals, and family instantly.",
+    "start_url": "./index.html",
+    "id": "./index.html",
+    "display": "standalone",
+    "background_color": "#0a0a0f",
+    "theme_color": "#0a0a0f",
+    "orientation": "portrait",
+    "icons": [
+        {
+            "src": "icons/icon-192.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "any maskable"
+        },
+        {
+            "src": "icons/icon-512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "any maskable"
+        }
+    ],
+    "categories": ["medical", "utilities"],
+    "lang": "en-IN"
+}
