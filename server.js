@@ -82,17 +82,25 @@ const TELEGRAM_CHAT_ID = process.env.TELEGRAM_CHAT_ID; // Comma-separated chat I
 
 const WHATSAPP_API_URL = process.env.WHATSAPP_API_URL; // Optional custom webhook / GREEN-API / n8n URL
 const WHATSAPP_API_TOKEN = process.env.WHATSAPP_API_TOKEN;
+const DISCORD_WEBHOOK_URL = process.env.DISCORD_WEBHOOK_URL;
 
 // In-memory store for active devices (Dead-Man's Switch for sudden phone switch-off)
 const activeDeviceHeartbeats = {};
 
 // ==================== INTERNAL DISPATCH HELPERS ====================
-async function sendTelegramText(token, chatId, message) {
-  const activeToken = token || TELEGRAM_BOT_TOKEN;
-  const targetChats = (chatId || TELEGRAM_CHAT_ID || '')
-    .split(',')
-    .map(id => id.trim())
-    .filter(Boolean);
+function resolveTelegramChatIds(chatIds, chatId, contacts = []) {
+  const supplied = [
+    ...(Array.isArray(chatIds) ? chatIds : []),
+    ...(chatId ? String(chatId).split(',') : []),
+    ...contacts.map(contact => contact.telegramChatId || contact.chatId || '')
+  ];
+  const ids = supplied.flatMap(value => String(value || '').split(',')).map(id => id.trim()).filter(Boolean);
+  return [...new Set(ids.length ? ids : (TELEGRAM_CHAT_ID || '').split(',').map(id => id.trim()).filter(Boolean))];
+}
+
+async function sendTelegramText(chatIds, message) {
+  const activeToken = TELEGRAM_BOT_TOKEN;
+  const targetChats = Array.isArray(chatIds) ? chatIds : resolveTelegramChatIds([], chatIds);
 
   if (!activeToken || targetChats.length === 0) {
     return { success: false, error: 'Missing TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID' };
@@ -192,7 +200,7 @@ async function sendWhatsAppAlert(contacts = [], message = '', location = {}) {
 
 // API Route: Send SMS alert to a contact
 app.post('/api/send-sms', async (req, res) => {
-  const { phone, message, credentials } = req.body;
+  const { phone, message } = req.body;
 
   if (!phone || !message) {
     return res.status(400).json({ success: false, error: 'Missing phone number or message content' });
@@ -200,9 +208,9 @@ app.post('/api/send-sms', async (req, res) => {
 
   console.log(`\n🚨 [SMS GATEWAY DISPATCH] Target: ${phone}`);
 
-  const activeSid = credentials?.sid || TWILIO_ACCOUNT_SID;
-  const activeToken = credentials?.token || TWILIO_AUTH_TOKEN;
-  const activeFrom = credentials?.from || TWILIO_FROM_NUMBER;
+  const activeSid = TWILIO_ACCOUNT_SID;
+  const activeToken = TWILIO_AUTH_TOKEN;
+  const activeFrom = TWILIO_FROM_NUMBER;
 
   if (activeSid && activeToken && activeFrom) {
     try {
@@ -269,10 +277,13 @@ app.post('/api/send-whatsapp', async (req, res) => {
 
 // API Route: Dispatch rich alerts to Discord Webhook
 app.post('/api/send-discord', async (req, res) => {
-  const { webhookUrl, message, category, location, mapsUrl, userName, medicalInfo } = req.body;
+  const { message, category, location, mapsUrl, userName, medicalInfo } = req.body;
 
-  if (!webhookUrl || !message) {
-    return res.status(400).json({ success: false, error: 'Missing webhookUrl or message content' });
+  if (!DISCORD_WEBHOOK_URL) {
+    return res.status(503).json({ success: false, error: 'Discord webhook is not configured on the server' });
+  }
+  if (!message) {
+    return res.status(400).json({ success: false, error: 'Missing message content' });
   }
 
   console.log(`\n🚨 [DISCORD WEBHOOK DISPATCH] Sending embed alert...`);
@@ -312,7 +323,7 @@ app.post('/api/send-discord', async (req, res) => {
 
   try {
     const postData = JSON.stringify(embedPayload);
-    const response = await makeRequest(webhookUrl, {
+    const response = await makeRequest(DISCORD_WEBHOOK_URL, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -334,102 +345,65 @@ app.post('/api/send-discord', async (req, res) => {
   }
 });
 
-// API Route: Dispatch direct alerts to Telegram Bot (falls back to .env TELEGRAM_BOT_TOKEN & TELEGRAM_CHAT_ID)
+async function sendTelegramVideo(chatId, message, video, videoName) {
+  const boundary = '----AuraBoundary' + Math.random().toString(36).substring(2);
+  const parts = [
+    `--${boundary}\r\nContent-Disposition: form-data; name="chat_id"\r\n\r\n${chatId}\r\n`
+  ];
+  if (message) parts.push(`--${boundary}\r\nContent-Disposition: form-data; name="caption"\r\n\r\n${message}\r\n`);
+  parts.push(
+    `--${boundary}\r\nContent-Disposition: form-data; name="video"; filename="${videoName || 'evidence.webm'}"\r\n` +
+    'Content-Type: video/webm\r\n\r\n'
+  );
+  const payloadBuffer = Buffer.concat([
+    Buffer.from(parts.join('')),
+    Buffer.from(video, 'base64'),
+    Buffer.from(`\r\n--${boundary}--\r\n`)
+  ]);
+  const response = await makeRequest(`https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendVideo`, {
+    method: 'POST',
+    headers: { 'Content-Type': `multipart/form-data; boundary=${boundary}`, 'Content-Length': payloadBuffer.length },
+    body: payloadBuffer
+  });
+  const result = JSON.parse(response.body);
+  return { success: Boolean(result.ok), error: result.description };
+}
+
+// Telegram credentials are always server-side; requests may only choose recipient chat IDs.
 app.post('/api/send-telegram', async (req, res) => {
-  const { token, chatId, message, video, videoName } = req.body;
-
-  const activeToken = token || TELEGRAM_BOT_TOKEN;
-  const activeChatId = chatId || (TELEGRAM_CHAT_ID ? TELEGRAM_CHAT_ID.split(',')[0].trim() : '');
-
-  if (!activeToken || !activeChatId) {
-    return res.status(400).json({ success: false, error: 'Missing Telegram bot token or chatId (set in .env or Settings)' });
+  const { chatIds, chatId, contacts = [], message, video, videoName } = req.body || {};
+  if (!TELEGRAM_BOT_TOKEN) {
+    return res.status(503).json({ success: false, error: 'Telegram is not configured on the server' });
+  }
+  if (!video && !message) {
+    return res.status(400).json({ success: false, error: 'Missing message content' });
+  }
+  const targetChatIds = resolveTelegramChatIds(chatIds, chatId, contacts);
+  if (!targetChatIds.length) {
+    return res.status(400).json({ success: false, error: 'No Telegram recipient chat IDs configured' });
   }
 
-  if (video) {
-    console.log(`\n🚨 [TELEGRAM BOT DISPATCH] Uploading video evidence to Chat ID: ${activeChatId}...`);
-    const telegramUrl = `https://api.telegram.org/bot${activeToken}/sendVideo`;
-
-    try {
-      const boundary = '----AuraBoundary' + Math.random().toString(36).substring(2);
-      const parts = [];
-
-      parts.push(
-        `--${boundary}\r\n` +
-        `Content-Disposition: form-data; name="chat_id"\r\n\r\n` +
-        `${activeChatId}\r\n`
-      );
-
-      if (message) {
-        parts.push(
-          `--${boundary}\r\n` +
-          `Content-Disposition: form-data; name="caption"\r\n\r\n` +
-          `${message}\r\n`
-        );
-      }
-
-      const buffer = Buffer.from(video, 'base64');
-      parts.push(
-        `--${boundary}\r\n` +
-        `Content-Disposition: form-data; name="video"; filename="${videoName || 'evidence.webm'}"\r\n` +
-        `Content-Type: video/webm\r\n\r\n`
-      );
-
-      const payloadBuffer = Buffer.concat([
-        Buffer.from(parts.join('')),
-        buffer,
-        Buffer.from(`\r\n--${boundary}--\r\n`)
-      ]);
-
-      const response = await makeRequest(telegramUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': `multipart/form-data; boundary=${boundary}`,
-          'Content-Length': payloadBuffer.length
-        },
-        body: payloadBuffer
-      });
-
-      const resData = JSON.parse(response.body);
-      if (resData.ok) {
-        console.log(`✅ Telegram video evidence successfully pushed ✓`);
-        return res.json({ success: true });
-      } else {
-        console.error(`❌ Telegram sendVideo failed:`, resData.description);
-        return res.status(400).json({ success: false, error: resData.description });
-      }
-    } catch (err) {
-      console.error(`❌ Telegram sendVideo error: ${err.message}`);
-      return res.status(500).json({ success: false, error: err.message });
-    }
-  } else {
-    if (!message) {
-      return res.status(400).json({ success: false, error: 'Missing message content' });
-    }
-    console.log(`\n🚨 [TELEGRAM BOT DISPATCH] Sending chat alert to Chat ID: ${chatId || TELEGRAM_CHAT_ID}...`);
-    const result = await sendTelegramText(activeToken, chatId || TELEGRAM_CHAT_ID, message);
-    if (result.success) {
-      console.log(`✅ Telegram alert successfully pushed ✓`);
-      return res.json({ success: true });
-    } else {
-      console.error(`❌ Telegram dispatch failed:`, result.error);
-      return res.status(400).json(result);
-    }
-  }
+  const results = await Promise.allSettled(targetChatIds.map(id =>
+    video ? sendTelegramVideo(id, message, video, videoName) : sendTelegramText([id], message)
+  ));
+  const successes = results.filter(result => result.status === 'fulfilled' && result.value.success).length;
+  return res.status(successes ? 200 : 502).json({ success: successes > 0, sentCount: successes, targetCount: targetChatIds.length });
 });
 
 // API Route: Live Location Heartbeat (updates last known coordinates every 30s)
 app.post('/api/location-heartbeat', (req, res) => {
-  const { userName = 'AURA User', lat, lng, mapsUrl, timestamp, contacts = [] } = req.body;
-  if (!lat || !lng) {
+  const { userName = 'AURA User', lat, lng, mapsUrl, timestamp, contacts = [], telegramChat = '' } = req.body;
+  if (!Number.isFinite(Number(lat)) || !Number.isFinite(Number(lng))) {
     return res.status(400).json({ ok: false, error: 'Missing coordinates' });
   }
 
   activeDeviceHeartbeats[userName] = {
-    lat,
-    lng,
+    lat: Number(lat),
+    lng: Number(lng),
     mapsUrl: mapsUrl || `https://www.google.com/maps?q=${lat},${lng}`,
     timestamp: timestamp || new Date().toISOString(),
     contacts,
+    telegramChat,
     lastSeen: Date.now(),
     alerted: false
   };
@@ -440,7 +414,8 @@ app.post('/api/location-heartbeat', (req, res) => {
 // API Route: Immediate Shutdown Flush (triggered when device powers off or page unloads)
 app.post('/api/shutdown-sos', async (req, res) => {
   const { userName = 'AURA User', lat, lng, mapsUrl, timestamp, contacts = [], telegramChat, medicalInfo } = req.body;
-  const resolvedMap = mapsUrl || (lat && lng ? `https://www.google.com/maps?q=${lat},${lng}` : 'Unknown');
+  const hasCoordinates = Number.isFinite(Number(lat)) && Number.isFinite(Number(lng));
+  const resolvedMap = mapsUrl || (hasCoordinates ? `https://maps.google.com/?q=${lat},${lng}` : 'Unknown');
 
   // Mark device as cleanly handled so Dead-Man's Switch doesn't double-fire
   if (activeDeviceHeartbeats[userName]) {
@@ -457,7 +432,7 @@ app.post('/api/shutdown-sos', async (req, res) => {
   console.log(`\n🚨 [SHUTDOWN SOS] Device switch-off detected for ${userName}. Dispatching last location...`);
 
   await Promise.allSettled([
-    sendTelegramText(TELEGRAM_BOT_TOKEN, telegramChat || TELEGRAM_CHAT_ID, alertMsg),
+    sendTelegramText(resolveTelegramChatIds([], telegramChat, contacts), alertMsg),
     sendWhatsAppAlert(contacts, alertMsg, { lat, lng, mapsUrl: resolvedMap })
   ]);
 
@@ -478,7 +453,7 @@ setInterval(async () => {
 
       console.log(`\n🚨 [DEAD-MAN'S SWITCH] ${user} offline > 90s — broadcasting last location!`);
       await Promise.allSettled([
-        sendTelegramText(TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, alertMsg),
+        sendTelegramText(resolveTelegramChatIds([], info.telegramChat, info.contacts), alertMsg),
         sendWhatsAppAlert(info.contacts, alertMsg, { lat: info.lat, lng: info.lng, mapsUrl: info.mapsUrl })
       ]);
     }

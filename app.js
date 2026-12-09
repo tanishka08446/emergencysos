@@ -20,10 +20,19 @@ let contacts = JSON.parse(localStorage.getItem('aura_contacts') || '[]');
 let alertHistory = JSON.parse(localStorage.getItem('aura_hist') || '[]');
 let autoArm = localStorage.getItem('aura_autoarm') !== 'false'; // default ON
 let instantSos = localStorage.getItem('aura_instant_sos') !== 'false'; // default ON
+const cachedLocation = (() => {
+    try { return JSON.parse(localStorage.getItem('last_known_location') || 'null'); }
+    catch (e) { return null; }
+})();
+function readStoredCoordinate(key) {
+    const value = Number(localStorage.getItem(key));
+    return Number.isFinite(value) ? value : null;
+}
 let currentLoc = {
-    lat: parseFloat(localStorage.getItem('aura_last_lat')) || null,
-    lng: parseFloat(localStorage.getItem('aura_last_lng')) || null,
-    updatedAt: localStorage.getItem('aura_last_loc_time') || null
+    lat: cachedLocation?.lat ?? readStoredCoordinate('aura_last_lat'),
+    lng: cachedLocation?.lng ?? readStoredCoordinate('aura_last_lng'),
+    updatedAt: cachedLocation?.timestamp || localStorage.getItem('aura_last_loc_time') || null,
+    mapsUrl: cachedLocation?.mapsUrl || null
 };
 let camFacingMode = 'user';
 let dbInstance = null;
@@ -33,18 +42,14 @@ let auraServerUrl = localStorage.getItem('aura_server_url') || '';
 let isEmergencyRecording = false;
 let lowBatterySosFired = false;
 let locationHeartbeatInterval = null;
+let shutdownFlushSent = false;
+let backgroundModeListenerRegistered = false;
 
-// Automated Gateway Configurations (No hard-coded tokens in client!)
+// Gateway credentials are configured only in the server environment.
+// Remove legacy client-side secrets from older app versions.
+['aura_discord_webhook', 'aura_twilio_sid', 'aura_twilio_token', 'aura_twilio_from', 'aura_telegram_token']
+    .forEach(key => localStorage.removeItem(key));
 let discordEnabled = localStorage.getItem('aura_discord_enabled') === 'true';
-let discordWebhook = localStorage.getItem('aura_discord_webhook') || '';
-
-let twilioEnabled = localStorage.getItem('aura_twilio_enabled') === 'true';
-let twilioSid = localStorage.getItem('aura_twilio_sid') || '';
-let twilioToken = localStorage.getItem('aura_twilio_token') || '';
-let twilioFrom = localStorage.getItem('aura_twilio_from') || '';
-
-let telegramEnabled = localStorage.getItem('aura_telegram_enabled') !== 'false';
-let telegramToken = localStorage.getItem('aura_telegram_token') || '';
 let telegramChat = localStorage.getItem('aura_telegram_chat') || '';
 
 // Hospital filters & database state
@@ -78,6 +83,10 @@ let recordings = JSON.parse(localStorage.getItem('aura_recs') || '[]');
 let waveCtx = null;
 let waveCanvas = null;
 
+function hasCurrentLocation() {
+    return Number.isFinite(currentLoc.lat) && Number.isFinite(currentLoc.lng);
+}
+
 // ==================== INIT ====================
 document.addEventListener('deviceready', () => {
     console.log('AURA Native: Device Ready');
@@ -92,7 +101,9 @@ document.addEventListener('deviceready', () => {
     initBatteryAndShutdownMonitor();
 
     // Auto-arm in background if enabled
-    if (autoArm && !isArmed) {
+    if (isArmed) {
+        enableBackgroundMode();
+    } else if (autoArm) {
         arm();
     }
 }, false);
@@ -183,46 +194,13 @@ document.addEventListener('DOMContentLoaded', () => {
     initPoliceDashboard();
     initBatteryAndShutdownMonitor();
 
-    // Initialize Automated Gateway Settings
+    // Gateway credentials are server-only. The client stores recipient chat IDs only.
+    const telegramChatInput = document.getElementById('telegram-chat-input');
+    if (telegramChatInput) telegramChatInput.value = telegramChat;
     document.getElementById('discord-toggle').checked = discordEnabled;
-    document.getElementById('discord-webhook-input').value = discordWebhook;
     toggleFieldsDisplay('discord', discordEnabled);
 
-    document.getElementById('twilio-toggle').checked = twilioEnabled;
-    document.getElementById('twilio-sid-input').value = twilioSid;
-    document.getElementById('twilio-token-input').value = twilioToken;
-    document.getElementById('twilio-from-input').value = twilioFrom;
-    toggleFieldsDisplay('twilio', twilioEnabled);
-
-    document.getElementById('telegram-toggle').checked = telegramEnabled;
-    document.getElementById('telegram-token-input').value = telegramToken;
-    document.getElementById('telegram-chat-input').value = telegramChat;
-    toggleFieldsDisplay('telegram', telegramEnabled);
-
-    // Save listeners for gateway settings
-    document.getElementById('discord-webhook-input').addEventListener('input', e => {
-        discordWebhook = e.target.value.trim();
-        localStorage.setItem('aura_discord_webhook', discordWebhook);
-    });
-
-    document.getElementById('twilio-sid-input').addEventListener('input', e => {
-        twilioSid = e.target.value.trim();
-        localStorage.setItem('aura_twilio_sid', twilioSid);
-    });
-    document.getElementById('twilio-token-input').addEventListener('input', e => {
-        twilioToken = e.target.value.trim();
-        localStorage.setItem('aura_twilio_token', twilioToken);
-    });
-    document.getElementById('twilio-from-input').addEventListener('input', e => {
-        twilioFrom = e.target.value.trim();
-        localStorage.setItem('aura_twilio_from', twilioFrom);
-    });
-
-    document.getElementById('telegram-token-input').addEventListener('input', e => {
-        telegramToken = e.target.value.trim();
-        localStorage.setItem('aura_telegram_token', telegramToken);
-    });
-    document.getElementById('telegram-chat-input').addEventListener('input', e => {
+    if (telegramChatInput) telegramChatInput.addEventListener('input', e => {
         telegramChat = e.target.value.trim();
         localStorage.setItem('aura_telegram_chat', telegramChat);
     });
@@ -320,25 +298,7 @@ function toggleArm() {
 
 function arm() {
     isArmed = true;
-
-    // Enable persistent background mode if Cordova plugin is available
-    if (window.cordova && cordova.plugins && cordova.plugins.backgroundMode) {
-        cordova.plugins.backgroundMode.setDefaults({
-            title: 'AURA Emergency SOS Active',
-            text: 'Monitoring audio & GPS in background...',
-            icon: 'icon',
-            color: 'F14F4D',
-            silent: false, // Must remain false so Android OS does not kill the service
-            resume: true,
-            hidden: false,
-            bigText: true
-        });
-        cordova.plugins.backgroundMode.enable();
-        cordova.plugins.backgroundMode.on('activate', function() {
-            cordova.plugins.backgroundMode.disableWebViewOptimizations();
-            console.log('AURA Native: Background mode active — WebView optimizations disabled.');
-        });
-    }
+    enableBackgroundMode();
 
     document.getElementById('btn-sos').classList.add('armed');
     document.getElementById('sos-txt').textContent = 'LIVE';
@@ -349,6 +309,30 @@ function arm() {
 
     startLocationWatch();
     startDetector();
+}
+
+function enableBackgroundMode() {
+    const backgroundMode = window.cordova?.plugins?.backgroundMode;
+    if (!backgroundMode) return;
+
+    backgroundMode.configure({
+        title: 'AURA Emergency SOS Active',
+        text: 'Monitoring audio & GPS in background...',
+        icon: 'icon',
+        color: 'F14F4D',
+        silent: false,
+        resume: true,
+        hidden: false,
+        bigText: true
+    });
+    if (!backgroundModeListenerRegistered) {
+        backgroundMode.on('activate', function() {
+            backgroundMode.disableWebViewOptimizations();
+            console.log('AURA Native: Background mode active — WebView optimizations disabled.');
+        });
+        backgroundModeListenerRegistered = true;
+    }
+    backgroundMode.enable();
 }
 
 function disarm() {
@@ -446,6 +430,10 @@ function persistLocation(lat, lng) {
     currentLoc.lat = lat;
     currentLoc.lng = lng;
     currentLoc.updatedAt = new Date().toISOString();
+    currentLoc.mapsUrl = `https://maps.google.com/?q=${lat},${lng}`;
+    localStorage.setItem('last_known_location', JSON.stringify({
+        lat, lng, timestamp: currentLoc.updatedAt, mapsUrl: currentLoc.mapsUrl
+    }));
     localStorage.setItem('aura_last_lat', lat);
     localStorage.setItem('aura_last_lng', lng);
     localStorage.setItem('aura_last_loc_time', currentLoc.updatedAt);
@@ -454,14 +442,15 @@ function persistLocation(lat, lng) {
 }
 
 function syncLocationHeartbeatToServer() {
-    if (!currentLoc.lat || !currentLoc.lng) return;
+    if (!hasCurrentLocation()) return;
     const payload = {
         userName: userName || 'AURA User',
         lat: currentLoc.lat,
         lng: currentLoc.lng,
-        mapsUrl: `https://www.google.com/maps?q=${currentLoc.lat},${currentLoc.lng}`,
+        mapsUrl: currentLoc.mapsUrl || `https://maps.google.com/?q=${currentLoc.lat},${currentLoc.lng}`,
         timestamp: currentLoc.updatedAt || new Date().toISOString(),
-        contacts: contacts
+        contacts: contacts,
+        telegramChat: telegramChat
     };
 
     fetch(getApiUrl('/api/location-heartbeat'), {
@@ -480,6 +469,7 @@ function startLocationWatch() {
     if (cachedLat && cachedLng) {
         currentLoc.lat = parseFloat(cachedLat);
         currentLoc.lng = parseFloat(cachedLng);
+        currentLoc.mapsUrl = currentLoc.mapsUrl || `https://maps.google.com/?q=${currentLoc.lat},${currentLoc.lng}`;
         updateLocationUI();
     }
 
@@ -491,7 +481,7 @@ function startLocationWatch() {
         },
         err => {
             console.warn("AURA GPS Watch Error:", err);
-            if (!currentLoc.lat) {
+            if (!hasCurrentLocation()) {
                 const cLat = localStorage.getItem('aura_last_lat');
                 const cLng = localStorage.getItem('aura_last_lng');
                 if (cLat && cLng) {
@@ -527,7 +517,7 @@ function stopLocationWatch() {
 }
 
 function updateLocationUI() {
-    if (!currentLoc.lat) return;
+    if (!hasCurrentLocation()) return;
     const url = `https://www.google.com/maps?q=${currentLoc.lat},${currentLoc.lng}`;
     document.getElementById('loc-info').innerHTML = `
         <p style="font-family:monospace;font-size:.82rem;color:var(--blue)">${currentLoc.lat.toFixed(6)}, ${currentLoc.lng.toFixed(6)}</p>
@@ -572,13 +562,14 @@ function initBatteryAndShutdownMonitor() {
 
     // 3. Immediate flush on pagehide / beforeunload / Cordova pause when device powers off
     const flushOnShutdown = () => {
-        if (!currentLoc.lat || !currentLoc.lng) return;
+        if (shutdownFlushSent || !Number.isFinite(currentLoc.lat) || !Number.isFinite(currentLoc.lng)) return;
+        shutdownFlushSent = true;
         const payload = JSON.stringify({
             event: 'DEVICE_POWER_OFF_FLUSH',
             userName: userName || 'AURA User',
             lat: currentLoc.lat,
             lng: currentLoc.lng,
-            mapsUrl: `https://www.google.com/maps?q=${currentLoc.lat},${currentLoc.lng}`,
+            mapsUrl: currentLoc.mapsUrl || `https://maps.google.com/?q=${currentLoc.lat},${currentLoc.lng}`,
             timestamp: new Date().toISOString(),
             contacts: contacts,
             telegramChat: telegramChat,
@@ -587,8 +578,10 @@ function initBatteryAndShutdownMonitor() {
 
         if (navigator.sendBeacon) {
             const blob = new Blob([payload], { type: 'application/json' });
-            navigator.sendBeacon(getApiUrl('/api/shutdown-sos'), blob);
-        } else {
+            const queued = navigator.sendBeacon(getApiUrl('/api/shutdown-sos'), blob);
+            if (queued) return;
+        }
+        {
             fetch(getApiUrl('/api/shutdown-sos'), {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -675,21 +668,9 @@ function buildPersonalizedOpener(contact) {
 }
 
 function dispatchMultiChannelGateways(alertMessage, ts, locText, mapsUrl, targetContacts, onProgress) {
-    // 1. Native Silent SMS (Always runs on Android APK regardless of Telegram/Discord state)
+    // 1. Native silent SMS in Cordova; Twilio or the SMS composer on web.
     if (targetContacts && targetContacts.length > 0) {
-        if (window.cordova && window.sms) {
-            targetContacts.forEach(c => {
-                if (!c.phone) return;
-                const cleanPhone = c.phone.replace(/[\s()-]/g, '');
-                window.sms.send(
-                    cleanPhone,
-                    alertMessage,
-                    { replaceLineBreaks: false, android: { intent: '' } },
-                    () => console.log(`AURA Native SMS sent silently to ${cleanPhone}`),
-                    (err) => console.warn(`AURA Native SMS failed for ${cleanPhone}:`, err)
-                );
-            });
-        } else if (typeof window.sendSms === 'function') {
+        if (typeof window.sendSms === 'function') {
             targetContacts.forEach(c => {
                 if (c.phone) window.sendSms(c.phone, alertMessage, () => {});
             });
@@ -719,34 +700,20 @@ function dispatchMultiChannelGateways(alertMessage, ts, locText, mapsUrl, target
         });
     }
 
-    // 3. Telegram Backend Dispatch (uses server .env token if client token is blank)
-    if (telegramEnabled) {
-        const chatIds = telegramChat
-            ? telegramChat.split(',').map(id => id.trim()).filter(Boolean)
-            : ['']; // Empty string instructs backend to use process.env.TELEGRAM_CHAT_ID
-
-        let successCount = 0;
-        const promises = chatIds.map(chatId => {
-            return fetch(getApiUrl('/api/send-telegram'), {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    token: telegramToken || undefined, // Server uses process.env.TELEGRAM_BOT_TOKEN when undefined
-                    chatId: chatId || undefined,
-                    message: alertMessage,
-                    contacts: targetContacts
-                }),
-                keepalive: true
-            })
-            .then(res => res.json())
-            .then(resData => { if (resData.success) successCount++; })
-            .catch(err => console.warn(`AURA: Telegram dispatch failed for ${chatId}:`, err));
-        });
-
-        Promise.allSettled(promises).then(() => {
-            if (onProgress) onProgress('telegram', successCount > 0 ? 'success' : 'failed');
-        });
-    }
+    // 3. Telegram always dispatches through the server, which owns the bot token.
+    const chatIds = telegramChat.split(',').map(id => id.trim()).filter(Boolean);
+    fetch(getApiUrl('/api/send-telegram'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chatIds, contacts: targetContacts, message: alertMessage }),
+        keepalive: true
+    })
+    .then(res => res.json())
+    .then(resData => { if (onProgress) onProgress('telegram', resData.success ? 'success' : 'failed'); })
+    .catch(err => {
+        console.warn('AURA: Telegram dispatch failed:', err);
+        if (onProgress) onProgress('telegram', 'failed');
+    });
 }
 
 function fireEmergency(data, isAuto = false) {
@@ -766,16 +733,16 @@ function fireEmergency(data, isAuto = false) {
 
     const now = new Date();
     const ts = now.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'medium' });
-    const mapsUrl = currentLoc.lat
+    const mapsUrl = hasCurrentLocation()
         ? `https://www.google.com/maps?q=${currentLoc.lat},${currentLoc.lng}`
         : null;
-    const locText = currentLoc.lat
+    const locText = hasCurrentLocation()
         ? `${currentLoc.lat.toFixed(6)}, ${currentLoc.lng.toFixed(6)}`
         : 'Unknown';
 
     let nearbyHospitals = [];
     let nearbyPolice = [];
-    if (currentLoc.lat) {
+    if (hasCurrentLocation()) {
         nearbyHospitals = findNearbyHospitals(currentLoc.lat, currentLoc.lng, 30);
         nearbyPolice = findNearbyPoliceStations(currentLoc.lat, currentLoc.lng, 30);
     }
@@ -797,15 +764,14 @@ function fireEmergency(data, isAuto = false) {
     renderHistory();
 
     let dispatches = {
-        twilio: twilioEnabled,
-        discord: discordEnabled && discordWebhook ? 'pending' : 'none',
-        telegram: telegramEnabled ? 'pending' : 'none',
+        discord: discordEnabled ? 'pending' : 'none',
+        telegram: 'pending',
         whatsapp: contacts.length > 0 ? 'pending' : 'none',
-        contacts: contacts.map(c => ({ name: c.name, status: (window.cordova && window.sms) || twilioEnabled ? 'success' : 'simulated' })),
-        police: nearestPolice ? { name: nearestPolice.name, status: (twilioEnabled ? 'pending' : 'simulated') } : null,
-        hospital: nearestHospital ? { name: nearestHospital.name, status: (twilioEnabled ? 'pending' : 'simulated') } : null,
+        contacts: contacts.map(c => ({ name: c.name, status: 'pending' })),
+        police: nearestPolice ? { name: nearestPolice.name, status: 'pending' } : null,
+        hospital: nearestHospital ? { name: nearestHospital.name, status: 'pending' } : null,
         trauma: nearestTrauma && (!nearestHospital || nearestTrauma.name !== nearestHospital.name)
-            ? { name: nearestTrauma.name, status: (twilioEnabled ? 'pending' : 'simulated') } : null
+            ? { name: nearestTrauma.name, status: 'pending' } : null
     };
 
     // Build consolidated emergency message & dispatch across SMS + WhatsApp + Telegram simultaneously
@@ -876,13 +842,12 @@ function fireEmergency(data, isAuto = false) {
     }
 
     // Discord Webhook dispatch (via backend proxy to avoid exposing webhooks/CORS)
-    if (discordEnabled && discordWebhook) {
+    if (discordEnabled) {
         const discordMsg = buildAlertMessage(data, { name: 'Emergency Services', relation: 'Discord Console' }, ts, locText, mapsUrl, nearbyHospitals, nearbyPolice);
         fetch(getApiUrl('/api/send-discord'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-                webhookUrl: discordWebhook,
                 message: discordMsg,
                 category: formatCategory(data.category),
                 location: locText,
@@ -910,14 +875,10 @@ function fireEmergency(data, isAuto = false) {
 
     showAlertOverlay(data, contacts, ts, locText, mapsUrl, nearbyHospitals, nearbyPolice, isAuto, dispatches);
 
-    // Web browser fallback if not running inside Cordova native APK
-    if (!window.cordova && contacts.length > 0) {
-        window.dispatchBulkSMS(contacts, consolidatedMsg);
-    }
 }
 
 function sendLastLocation(reason = 'LAST KNOWN LOCATION ALERT') {
-    if (!currentLoc.lat || !currentLoc.lng) {
+    if (!hasCurrentLocation()) {
         const cLat = localStorage.getItem('aura_last_lat');
         const cLng = localStorage.getItem('aura_last_lng');
         if (cLat && cLng) {
@@ -1287,39 +1248,30 @@ function saveRecording() {
     });
 
     // Always route video evidence through backend proxy so tokens stay in .env
-    if (isEmergencyRecording && telegramEnabled) {
+    if (isEmergencyRecording) {
         isEmergencyRecording = false;
         toast('🚀 Dispatching video evidence to Telegram...');
 
         const nameLabel = userName ? ` (${userName})` : '';
         const caption = `📹 AURA SOS Evidence Video${nameLabel}\nRecorded at: ${ts}`;
-        const chatIds = telegramChat
-            ? telegramChat.split(',').map(id => id.trim()).filter(Boolean)
-            : [''];
+        const chatIds = telegramChat.split(',').map(id => id.trim()).filter(Boolean);
 
         blobToBase64(blob).then(base64Data => {
-            let successCount = 0;
-            const fetchPromises = chatIds.map(chatId => {
-                return fetch(getApiUrl('/api/send-telegram'), {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        token: telegramToken || undefined,
-                        chatId: chatId || undefined,
-                        message: caption,
-                        video: base64Data,
-                        videoName: `aura_evidence_${Date.now()}.${ext}`
-                    })
+            fetch(getApiUrl('/api/send-telegram'), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    chatIds, contacts,
+                    message: caption,
+                    video: base64Data,
+                    videoName: `aura_evidence_${Date.now()}.${ext}`
                 })
-                .then(res => res.json())
-                .then(resData => {
-                    if (resData.success) successCount++;
-                })
-                .catch(err => console.error(`Error sending video to Telegram proxy for ${chatId}:`, err));
-            });
-            Promise.allSettled(fetchPromises).then(() => {
-                if (successCount > 0) toast(`✅ Video uploaded to Telegram!`);
-                else toast('❌ Telegram video upload failed');
+            })
+            .then(res => res.json())
+            .then(resData => toast(resData.success ? '✅ Video uploaded to Telegram!' : '❌ Telegram video upload failed'))
+            .catch(err => {
+                console.error('Error sending video evidence to Telegram proxy:', err);
+                toast('❌ Telegram video upload failed');
             });
         }).catch(() => toast('❌ Telegram video conversion failed'));
     } else {
@@ -1520,7 +1472,7 @@ function initHospitalDashboard() {
 
     startSyncTimer();
 
-    if (!currentLoc.lat) {
+    if (!hasCurrentLocation()) {
         captureLocation();
     }
 }
@@ -1704,14 +1656,14 @@ function refreshHospitals() {
     const list = document.getElementById('hospital-list');
 
     let hospitals = hospitalsDb.map(h => {
-        if (currentLoc.lat && currentLoc.lng) {
+        if (hasCurrentLocation()) {
             const dist = haversineKm(currentLoc.lat, currentLoc.lng, h.lat, h.lng);
             return { ...h, distanceKm: Math.round(dist * 10) / 10 };
         }
         return { ...h, distanceKm: null };
     });
 
-    if (currentLoc.lat && currentLoc.lng) {
+    if (hasCurrentLocation()) {
         const localSynthesized = synthesizeLocalHospitals(currentLoc.lat, currentLoc.lng);
         hospitals = [...hospitals, ...localSynthesized];
     }
@@ -1738,7 +1690,7 @@ function refreshHospitals() {
     if (hospActivePills.gyneco) hospitals = hospitals.filter(h => h.specialty === 'Gynecology');
     if (hospActivePills.ortho) hospitals = hospitals.filter(h => h.specialty === 'Orthopedics');
 
-    if (currentLoc.lat && currentLoc.lng) {
+    if (hasCurrentLocation()) {
         hospitals.sort((a, b) => a.distanceKm - b.distanceKm);
     } else {
         hospitals.sort((a, b) => b.availBeds - a.availBeds);
@@ -1915,10 +1867,10 @@ function sendAlertToSingleContact(contactId) {
     if (!c) return;
 
     const ts = new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'medium' });
-    const locText = (currentLoc.lat && currentLoc.lng)
+    const locText = (hasCurrentLocation())
         ? `${currentLoc.lat.toFixed(6)}, ${currentLoc.lng.toFixed(6)}`
         : "Unknown Location";
-    const mapsUrl = (currentLoc.lat && currentLoc.lng)
+    const mapsUrl = (hasCurrentLocation())
         ? `https://www.google.com/maps?q=${currentLoc.lat},${currentLoc.lng}`
         : null;
 
@@ -1932,10 +1884,10 @@ function sendWhatsAppToSingleContact(contactId) {
     if (!c) return;
 
     const ts = new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'medium' });
-    const locText = (currentLoc.lat && currentLoc.lng)
+    const locText = (hasCurrentLocation())
         ? `${currentLoc.lat.toFixed(6)}, ${currentLoc.lng.toFixed(6)}`
         : "Unknown Location";
-    const mapsUrl = (currentLoc.lat && currentLoc.lng)
+    const mapsUrl = (hasCurrentLocation())
         ? `https://www.google.com/maps?q=${currentLoc.lat},${currentLoc.lng}`
         : null;
 
@@ -1950,10 +1902,10 @@ function sendAlertToAllContacts() {
     }
 
     const ts = new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'medium' });
-    const locText = (currentLoc.lat && currentLoc.lng)
+    const locText = (hasCurrentLocation())
         ? `${currentLoc.lat.toFixed(6)}, ${currentLoc.lng.toFixed(6)}`
         : "Unknown Location";
-    const mapsUrl = (currentLoc.lat && currentLoc.lng)
+    const mapsUrl = (hasCurrentLocation())
         ? `https://www.google.com/maps?q=${currentLoc.lat},${currentLoc.lng}`
         : null;
 
@@ -2180,7 +2132,7 @@ function clearAccidentSearch() {
 function updatePoliceStatsDisplay() {
     document.getElementById('stat-total-stations').textContent = policeStationsDb.length;
 
-    if (currentLoc.lat && currentLoc.lng) {
+    if (hasCurrentLocation()) {
         const nearby = policeStationsDb.filter(p => haversineKm(currentLoc.lat, currentLoc.lng, p.lat, p.lng) <= 50);
         document.getElementById('stat-nearby-stations').textContent = nearby.length;
     } else {
@@ -2228,7 +2180,7 @@ function refreshPoliceStations() {
     const list = document.getElementById('police-list');
 
     let stations = policeStationsDb.map(p => {
-        if (currentLoc.lat && currentLoc.lng) {
+        if (hasCurrentLocation()) {
             const dist = haversineKm(currentLoc.lat, currentLoc.lng, p.lat, p.lng);
             return { ...p, distanceKm: Math.round(dist * 10) / 10 };
         }
@@ -2251,7 +2203,7 @@ function refreshPoliceStations() {
     if (policeActivePills.cyber) stations = stations.filter(p => p.type === 'Cyber');
     if (policeActivePills.women) stations = stations.filter(p => p.type === 'Women');
 
-    if (currentLoc.lat && currentLoc.lng) {
+    if (hasCurrentLocation()) {
         stations.sort((a, b) => a.distanceKm - b.distanceKm);
     } else {
         stations.sort((a, b) => a.name.localeCompare(b.name));
@@ -2440,20 +2392,6 @@ window.toggleDiscordGateway = function (checked) {
     localStorage.setItem('aura_discord_enabled', checked ? 'true' : 'false');
     toggleFieldsDisplay('discord', checked);
     toast(`Discord Gateway ${checked ? 'enabled' : 'disabled'}`);
-};
-
-window.toggleTwilioGateway = function (checked) {
-    twilioEnabled = checked;
-    localStorage.setItem('aura_twilio_enabled', checked ? 'true' : 'false');
-    toggleFieldsDisplay('twilio', checked);
-    toast(`Twilio Gateway ${checked ? 'enabled' : 'disabled'}`);
-};
-
-window.toggleTelegramGateway = function (checked) {
-    telegramEnabled = checked;
-    localStorage.setItem('aura_telegram_enabled', checked ? 'true' : 'false');
-    toggleFieldsDisplay('telegram', checked);
-    toast(`Telegram Gateway ${checked ? 'enabled' : 'disabled'}`);
 };
 
 // ==================== SAVE SETTINGS ====================
