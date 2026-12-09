@@ -1,0 +1,23 @@
+[
+  {
+    "name": "Delhi Police Station",
+    "lat": 28.5920,
+    "lng": 77.2195,
+    "address": "Rajinder Nagar, Delhi",
+    "phone": "+911110223344"
+  },
+  {
+    "name": "Chandigarh Police HQ",
+    "lat": 30.7333,
+    "lng": 76.7794,
+    "address": "Sector 1, Chandigarh",
+    "phone": "+911123445566"
+  },
+  {
+    "name": "Hyderabad City Police",
+    "lat": 17.3850,
+    "lng": 78.4867,
+    "address": "Afzal Gunj, Hyderabad",
+    "phone": "+919123456789"
+  }
+]

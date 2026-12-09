@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <meta name="description" content="AURA — Login or Register to access your emergency response system.">
+    <meta name="theme-color" content="#0a0a0f">
+    <link rel="manifest" href="manifest.json">
+    <link rel="apple-touch-icon" href="icons/icon-192.png">
+    <title>AURA — Login</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800;900&display=swap"
+        rel="stylesheet">
+    <style>
+        *,
+        *::before,
+        *::after {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        :root {
+            --bg: #0a0a0f;
+            --bg2: #12121a;
+            --card: rgba(255, 255, 255, 0.04);
+            --border: rgba(255, 255, 255, 0.07);
+            --red: #ff2d55;
+            --blue: #0a84ff;
+            --green: #30d158;
+            --t1: #ffffff;
+            --t2: rgba(255, 255, 255, 0.6);
+            --t3: rgba(255, 255, 255, 0.35);
+        }
+
+        html,
+        body {
+            height: 100%;
+            font-family: 'Inter', -apple-system, sans-serif;
+            background: var(--bg);
+            color: var(--t1);
+            -webkit-font-smoothing: antialiased;
+            overflow: hidden;
+        }
+
+        body {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+        }
+
+        /* Background animation */
+        .bg-glow {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        .bg-glow::before {
+            content: '';
+            position: absolute;
+            top: -40%;
+            left: -30%;
+            width: 80vw;
+            height: 80vw;
+            background: radial-gradient(circle, rgba(255, 45, 85, 0.08) 0%, transparent 70%);
+            animation: glowFloat 12s ease-in-out infinite alternate;
+        }
+
+        .bg-glow::after {
+            content: '';
+            position: absolute;
+            bottom: -30%;
+            right: -20%;
+            width: 60vw;
+            height: 60vw;
+            background: radial-gradient(circle, rgba(10, 132, 255, 0.06) 0%, transparent 70%);
+            animation: glowFloat 15s ease-in-out infinite alternate-reverse;
+        }
+
+        @keyframes glowFloat {
+            0% {
+                transform: translate(0, 0) scale(1);
+            }
+
+            100% {
+                transform: translate(30px, -20px) scale(1.15);
+            }
+        }
+
+        /* Login Container */
+        .login-container {
+            position: relative;
+            z-index: 1;
+            width: 100%;
+            max-width: 420px;
+            padding: 24px;
+        }
+
+        /* Logo */
+        .login-logo {
+            text-align: center;
+            margin-bottom: 36px;
+        }
+
+        .login-logo .logo-shield {
+            width: 80px;
+            height: 80px;
+            margin: 0 auto 16px;
+            background: linear-gradient(135deg, var(--red), #dc2626);
+            border-radius: 24px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 2.5rem;
+            box-shadow: 0 8px 30px rgba(255, 45, 85, 0.3);
+            animation: logoPulse 3s ease-in-out infinite;
+        }
+
+        @keyframes logoPulse {
+
+            0%,
+            100% {
+                box-shadow: 0 8px 30px rgba(255, 45, 85, 0.3);
+            }
+
+            50% {
+                box-shadow: 0 8px 50px rgba(255, 45, 85, 0.5);
+            }
+        }
+
+        .login-logo h1 {
+            font-family: 'Outfit', sans-serif;
+            font-size: 2.4rem;
+            font-weight: 900;
+            letter-spacing: 4px;
+            background: linear-gradient(135deg, #fff 30%, rgba(255, 255, 255, 0.6));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        .login-logo p {
+            color: var(--t3);
+            font-size: 0.85rem;
+            margin-top: 4px;
+            letter-spacing: 1px;
+        }
+
+        /* Card */
+        .login-card {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 20px;
+            padding: 28px 24px;
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+        }
+
+        /* Tabs */
+        .auth-tabs {
+            display: flex;
+            background: rgba(255, 255, 255, 0.04);
+            border-radius: 12px;
+            padding: 4px;
+            margin-bottom: 24px;
+        }
+
+        .auth-tab {
+            flex: 1;
+            padding: 12px;
+            border: none;
+            background: transparent;
+            color: var(--t3);
+            font-family: 'Inter', sans-serif;
+            font-weight: 600;
+            font-size: 0.9rem;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .auth-tab.active {
+            background: rgba(255, 45, 85, 0.15);
+            color: var(--red);
+            box-shadow: 0 2px 8px rgba(255, 45, 85, 0.15);
+        }
+
+        /* Form */
+        .form-group {
+            margin-bottom: 16px;
+        }
+
+        .form-label {
+            display: block;
+            font-size: 0.78rem;
+            font-weight: 600;
+            color: var(--t2);
+            margin-bottom: 6px;
+            letter-spacing: 0.5px;
+            text-transform: uppercase;
+        }
+
+        .form-input {
+            width: 100%;
+            padding: 14px 16px;
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            color: var(--t1);
+            font-family: 'Inter', sans-serif;
+            font-size: 0.95rem;
+            outline: none;
+            transition: all 0.3s ease;
+        }
+
+        .form-input::placeholder {
+            color: var(--t3);
+        }
+
+        .form-input:focus {
+            border-color: rgba(255, 45, 85, 0.5);
+            box-shadow: 0 0 0 3px rgba(255, 45, 85, 0.1);
+        }
+
+        /* Submit Button */
+        .btn-auth {
+            width: 100%;
+            padding: 16px;
+            border: none;
+            border-radius: 14px;
+            background: linear-gradient(135deg, var(--red), #dc2626);
+            color: white;
+            font-family: 'Inter', sans-serif;
+            font-size: 1rem;
+            font-weight: 800;
+            letter-spacing: 1px;
+            cursor: pointer;
+            box-shadow: 0 4px 15px rgba(255, 45, 85, 0.35);
+            transition: all 0.3s ease;
+            margin-top: 8px;
+        }
+
+        .btn-auth:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 6px 20px rgba(255, 45, 85, 0.5);
+        }
+
+        .btn-auth:active {
+            transform: translateY(0);
+        }
+
+        .btn-auth:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        /* Error/Success messages */
+        .auth-message {
+            padding: 12px 16px;
+            border-radius: 10px;
+            font-size: 0.85rem;
+            margin-bottom: 16px;
+            display: none;
+            animation: fadeIn 0.3s ease;
+        }
+
+        .auth-message.error {
+            display: block;
+            background: rgba(255, 45, 85, 0.1);
+            border: 1px solid rgba(255, 45, 85, 0.25);
+            color: var(--red);
+        }
+
+        .auth-message.success {
+            display: block;
+            background: rgba(48, 209, 88, 0.1);
+            border: 1px solid rgba(48, 209, 88, 0.25);
+            color: var(--green);
+        }
+
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+                transform: translateY(-4px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        /* Footer */
+        .login-footer {
+            text-align: center;
+            margin-top: 20px;
+            color: var(--t3);
+            font-size: 0.75rem;
+        }
+
+        .login-footer a {
+            color: var(--blue);
+            text-decoration: none;
+        }
+
+        /* Spinner */
+        .spinner {
+            display: inline-block;
+            width: 18px;
+            height: 18px;
+            border: 2px solid rgba(255, 255, 255, 0.3);
+            border-top-color: white;
+            border-radius: 50%;
+            animation: spin 0.6s linear infinite;
+            vertical-align: middle;
+            margin-right: 8px;
+        }
+
+        @keyframes spin {
+            to {
+                transform: rotate(360deg);
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <div class="bg-glow"></div>
+
+    <div class="login-container">
+        <div class="login-logo">
+            <div class="logo-shield">🛡️</div>
+            <h1>AURA</h1>
+            <p>Emergency Response System</p>
+        </div>
+
+        <div class="login-card">
+            <!-- Tabs -->
+            <div class="auth-tabs">
+                <button class="auth-tab active" id="tab-login" onclick="switchAuthTab('login')">LOGIN</button>
+                <button class="auth-tab" id="tab-register" onclick="switchAuthTab('register')">REGISTER</button>
+            </div>
+
+            <!-- Message -->
+            <div class="auth-message" id="auth-message"></div>
+
+            <!-- Login Form -->
+            <form id="login-form" onsubmit="handleLogin(event)">
+                <div class="form-group">
+                    <label class="form-label" for="login-email">Email Address</label>
+                    <input type="email" id="login-email" class="form-input" placeholder="you@example.com" required
+                        autocomplete="email">
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="login-password">Password</label>
+                    <input type="password" id="login-password" class="form-input" placeholder="Enter your password"
+                        required autocomplete="current-password">
+                </div>
+                <button type="submit" class="btn-auth" id="btn-login">LOGIN</button>
+            </form>
+
+            <!-- Register Form -->
+            <form id="register-form" style="display:none;" onsubmit="handleRegister(event)">
+                <div class="form-group">
+                    <label class="form-label" for="reg-name">Full Name</label>
+                    <input type="text" id="reg-name" class="form-input" placeholder="e.g. Priya Sharma" required
+                        autocomplete="name">
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="reg-email">Email Address</label>
+                    <input type="email" id="reg-email" class="form-input" placeholder="you@example.com" required
+                        autocomplete="email">
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="reg-password">Password</label>
+                    <input type="password" id="reg-password" class="form-input" placeholder="Min. 6 characters" required
+                        minlength="6" autocomplete="new-password">
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="reg-confirm">Confirm Password</label>
+                    <input type="password" id="reg-confirm" class="form-input" placeholder="Re-enter password" required
+                        minlength="6" autocomplete="new-password">
+                </div>
+                <button type="submit" class="btn-auth" id="btn-register">CREATE ACCOUNT</button>
+            </form>
+        </div>
+
+        <div class="login-footer">
+            <p>By continuing, you agree to AURA's safety protocols.<br>Your data stays on your device.</p>
+        </div>
+    </div>
+
+    <script>
+        // Check if user already logged in
+        (function () {
+            const user = localStorage.getItem('aura_user');
+            if (user) {
+                window.location.href = 'index.html';
+            }
+        })();
+
+        // Tab switching
+        function switchAuthTab(tab) {
+            document.getElementById('login-form').style.display = tab === 'login' ? 'block' : 'none';
+            document.getElementById('register-form').style.display = tab === 'register' ? 'block' : 'none';
+            document.getElementById('tab-login').classList.toggle('active', tab === 'login');
+            document.getElementById('tab-register').classList.toggle('active', tab === 'register');
+            hideMessage();
+        }
+
+        function showMessage(text, type) {
+            const el = document.getElementById('auth-message');
+            el.textContent = text;
+            el.className = `auth-message ${type}`;
+        }
+
+        function hideMessage() {
+            const el = document.getElementById('auth-message');
+            el.className = 'auth-message';
+        }
+
+        function setLoading(btnId, loading) {
+            const btn = document.getElementById(btnId);
+            if (loading) {
+                btn.disabled = true;
+                btn.dataset.original = btn.textContent;
+                btn.innerHTML = `<span class="spinner"></span>Processing...`;
+            } else {
+                btn.disabled = false;
+                btn.textContent = btn.dataset.original || 'SUBMIT';
+            }
+        }
+
+        // Database helper
+        function getAccounts() {
+            return JSON.parse(localStorage.getItem('aura_accounts') || '{}');
+        }
+        function saveAccounts(accounts) {
+            localStorage.setItem('aura_accounts', JSON.stringify(accounts));
+        }
+
+        // Login handler
+        function handleLogin(e) {
+            e.preventDefault();
+            hideMessage();
+            const email = document.getElementById('login-email').value.trim().toLowerCase();
+            const pass = document.getElementById('login-password').value;
+            setLoading('btn-login', true);
+
+            setTimeout(() => {
+                const accounts = getAccounts();
+                if (!accounts[email]) {
+                    setLoading('btn-login', false);
+                    showMessage('No account found with this email. Register first!', 'error');
+                    return;
+                }
+
+                if (accounts[email].password !== pass) {
+                    setLoading('btn-login', false);
+                    showMessage('Incorrect password. Please try again.', 'error');
+                    return;
+                }
+
+                const userData = {
+                    email: email,
+                    name: accounts[email].name,
+                    loginTime: new Date().toISOString()
+                };
+                localStorage.setItem('aura_user', JSON.stringify(userData));
+                localStorage.setItem('aura_username', userData.name);
+                showMessage('Login successful! Redirecting...', 'success');
+                setTimeout(() => { window.location.href = 'index.html'; }, 800);
+            }, 600); // Simulate network delay
+        }
+
+        // Register handler
+        function handleRegister(e) {
+            e.preventDefault();
+            hideMessage();
+            const name = document.getElementById('reg-name').value.trim();
+            const email = document.getElementById('reg-email').value.trim().toLowerCase();
+            const pass = document.getElementById('reg-password').value;
+            const confirm = document.getElementById('reg-confirm').value;
+
+            if (pass !== confirm) {
+                showMessage('Passwords do not match!', 'error');
+                return;
+            }
+            if (pass.length < 6) {
+                showMessage('Password must be at least 6 characters.', 'error');
+                return;
+            }
+
+            setLoading('btn-register', true);
+
+            setTimeout(() => {
+                const accounts = getAccounts();
+                if (accounts[email]) {
+                    setLoading('btn-register', false);
+                    showMessage('This email is already registered. Try logging in!', 'error');
+                    return;
+                }
+
+                accounts[email] = {
+                    name: name,
+                    password: pass, // Local only storage
+                    createdAt: new Date().toISOString()
+                };
+                saveAccounts(accounts);
+
+                const userData = {
+                    email: email,
+                    name: name,
+                    loginTime: new Date().toISOString(),
+                    isNewUser: true
+                };
+                localStorage.setItem('aura_user', JSON.stringify(userData));
+                localStorage.setItem('aura_username', name);
+
+                // New user: clear instructions_seen so they see the guide
+                localStorage.removeItem('aura_instructions_seen');
+
+                showMessage('Account created! Redirecting...', 'success');
+                setTimeout(() => { window.location.href = 'index.html'; }, 800);
+            }, 800); // Simulate network delay
+        }
+    </script>
+</body>
+
+</html>
