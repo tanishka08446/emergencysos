@@ -780,7 +780,7 @@
             <div class="setting-row gateway-row">
                 <div>
                     <p class="setting-lbl">Discord Webhook Alert (100% Free)</p>
-                    <p class="setting-desc">Dispatches rich location alerts automatically to your Discord channel</p>
+                    <p class="setting-desc">Dispatches rich alerts through the server-configured Discord webhook</p>
                 </div>
                 <label class="toggle-switch">
                     <input type="checkbox" id="discord-toggle" onchange="toggleDiscordGateway(this.checked)">
@@ -788,42 +788,31 @@
                 </label>
             </div>
             <div id="discord-fields" class="gateway-fields hidden">
-                <input type="text" id="discord-webhook-input" class="inp gateway-inp" placeholder="Discord Webhook URL" autocomplete="off">
+                <p class="setting-desc">Set DISCORD_WEBHOOK_URL on the server. Webhook URLs are kept out of this app.</p>
             </div>
 
             <!-- Twilio SMS Gateway -->
             <div class="setting-row gateway-row">
                 <div>
                     <p class="setting-lbl">Twilio SMS Gateway (Auto SMS)</p>
-                    <p class="setting-desc">Sends automatic background text messages directly from your server</p>
+                    <p class="setting-desc">Credentials are server-managed. Android uses native SMS; web uses server Twilio when configured.</p>
                 </div>
-                <label class="toggle-switch">
-                    <input type="checkbox" id="twilio-toggle" onchange="toggleTwilioGateway(this.checked)">
-                    <span class="toggle-slider"></span>
-                </label>
             </div>
-            <div id="twilio-fields" class="gateway-fields hidden">
-                <input type="text" id="twilio-sid-input" class="inp gateway-inp" placeholder="Twilio Account SID" autocomplete="off" style="margin-bottom:8px">
-                <input type="password" id="twilio-token-input" class="inp gateway-inp" placeholder="Twilio Auth Token" autocomplete="off" style="margin-bottom:8px">
-                <input type="text" id="twilio-from-input" class="inp gateway-inp" placeholder="Twilio From Number (e.g. +1833...)" autocomplete="off">
+            <div id="twilio-fields" class="gateway-fields">
+                <p class="setting-desc">Configure Twilio credentials in the server's .env file. SMS alerts use native SMS on Android and server Twilio/browser SMS fallback on web.</p>
             </div>
 
             <!-- Telegram Bot Alert -->
             <div class="setting-row gateway-row" style="border-bottom:none">
                 <div>
                     <p class="setting-lbl">Telegram Bot Alert (100% Free)</p>
-                    <p class="setting-desc">Dispatches instant location notifications directly to your Telegram chat</p>
+                    <p class="setting-desc">Dispatches through the server-configured Telegram bot to your chat IDs</p>
                 </div>
-                <label class="toggle-switch">
-                    <input type="checkbox" id="telegram-toggle" onchange="toggleTelegramGateway(this.checked)">
-                    <span class="toggle-slider"></span>
-                </label>
             </div>
-            <div id="telegram-fields" class="gateway-fields hidden" style="margin-bottom:12px">
-                <input type="text" id="telegram-token-input" class="inp gateway-inp" placeholder="Telegram Bot Token" autocomplete="off" style="margin-bottom:8px">
+            <div id="telegram-fields" class="gateway-fields" style="margin-bottom:12px">
                 <input type="text" id="telegram-chat-input" class="inp gateway-inp" placeholder="Telegram Chat ID" autocomplete="off" style="margin-bottom:8px">
                 <p style="font-size:0.68rem;color:var(--t3);line-height:1.3">
-                    💡 <strong>Setup Guide:</strong> Message <a href="https://t.me/BotFather" target="_blank" style="color:var(--blue);text-decoration:underline;">@BotFather</a> to create a bot & get the token. Message <a href="https://t.me/userinfobot" target="_blank" style="color:var(--blue);text-decoration:underline;">@userinfobot</a> to get your Chat ID. Make sure to press <strong>/start</strong> on your bot first.
+                    Enter recipient chat IDs separated by commas. Set TELEGRAM_BOT_TOKEN and the default TELEGRAM_CHAT_ID on the server; bot tokens never belong in the app.
                 </p>
             </div>
             <div class="setting-row">

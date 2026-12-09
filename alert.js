@@ -58,44 +58,29 @@ function sendSms(phone, message, callback) {
     return;
   }
 
-  // Priority 2: Browser with Twilio enabled — use server proxy
-  const twilioEnabled = localStorage.getItem('aura_twilio_enabled') === 'true';
-  if (twilioEnabled) {
-    const sid = localStorage.getItem('aura_twilio_sid') || '';
-    const token = localStorage.getItem('aura_twilio_token') || '';
-    const from = localStorage.getItem('aura_twilio_from') || '';
-    
-    const resolveApiUrl = (endpoint) => {
-      if (window.getApiUrl) return window.getApiUrl(endpoint);
-      const auraServerUrl = localStorage.getItem('aura_server_url') || '';
-      if (auraServerUrl) return `${auraServerUrl.replace(/\/$/, '')}${endpoint}`;
-      if (window.location.origin && !window.location.origin.startsWith('file://')) return endpoint;
-      return `http://localhost:3000${endpoint}`;
-    };
+  // Web fallback: ask the server to send via Twilio using server-only credentials.
+  const resolveApiUrl = (endpoint) => {
+    if (window.getApiUrl) return window.getApiUrl(endpoint);
+    const serverUrl = localStorage.getItem('aura_server_url') || '';
+    if (serverUrl) return `${serverUrl.replace(/\/$/, '')}${endpoint}`;
+    if (window.location.origin && !window.location.origin.startsWith('file://')) return endpoint;
+    return `http://localhost:3000${endpoint}`;
+  };
 
-    fetch(resolveApiUrl('/api/send-sms'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ phone: cleanPhone, message: message, credentials: { sid, token, from } })
-    })
-    .then(res => res.json())
-    .then(resData => {
-      if (resData.success) {
-        callback(resData.method === 'simulation' ? 'simulated' : 'success');
-      } else {
-        console.warn('AURA Twilio dispatch error:', resData.error);
-        fallback();
-      }
-    })
-    .catch(err => {
-      console.warn('AURA Twilio dispatch fetch failed, falling back:', err);
-      fallback();
-    });
-    return;
-  }
-
-  // Priority 3: Browser fallback — open native SMS composer
-  fallback();
+  fetch(resolveApiUrl('/api/send-sms'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ phone: cleanPhone, message })
+  })
+  .then(res => res.json())
+  .then(resData => {
+    if (resData.success && resData.method !== 'simulation') callback('success');
+    else fallback();
+  })
+  .catch(err => {
+    console.warn('AURA SMS server dispatch failed, falling back to SMS composer:', err);
+    fallback();
+  });
 }
 
 /**
@@ -118,26 +103,12 @@ async function dispatchAlert(contactList, location, customMsg) {
   const messageText = customMsg || defaultBaseMsg();
   const dispatches = [];
 
-  // If running in Cordova, we can leverage silent background SMS sending sequentially
-  if (window.cordova && window.sms) {
-    for (const c of contactList) {
-      const msg = customMsg || `🚨 EMERGENCY ALERT 🚨\n\nDear ${c.name || 'Emergency Contact'},\nI am in immediate danger and need help!\nLocation: ${location.locText}\n${location.mapsUrl ? `Map: ${location.mapsUrl}` : ''}`;
-      const p = new Promise(resolve => {
-        sendSms(c.phone, msg, status => {
-          dispatches.push({ name: c.name || c.phone, status });
-          resolve();
-        });
-      });
-      await p;
-    }
-  } else {
-    // PWA Fallback: Consolidate contacts to prevent browser popup blockers
-    console.log('AURA PWA: Consolidating contacts for browser SMS composer.');
-    sendMultipleSmsBrowser(contactList, messageText);
-    
-    contactList.forEach(c => {
-      dispatches.push({ name: c.name || c.phone, status: 'simulated' });
-    });
+  for (const c of contactList) {
+    const msg = customMsg || `🚨 EMERGENCY ALERT 🚨\n\nDear ${c.name || 'Emergency Contact'},\nI am in immediate danger and need help!\nLocation: ${location.locText}\n${location.mapsUrl ? `Map: ${location.mapsUrl}` : ''}`;
+    await new Promise(resolve => sendSms(c.phone, msg, status => {
+      dispatches.push({ name: c.name || c.phone, status });
+      resolve();
+    }));
   }
 
   // Return status summary for UI
